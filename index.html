@@ -4,47 +4,65 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Activity Review</title>
 <style>
-:root { color-scheme: light; font: 16px system-ui, sans-serif; color: #142b29; background: #eef3f0; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-main { width: min(1100px, 100% - 40px); margin: 48px auto; }
-h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -.055em; }
-header p { color: #425853; margin: 10px 0 28px; }
-.layout { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
-section { background: #fff; border-radius: 16px; border: 1px solid #ccd9d2; padding: 20px; min-width: 0; }
-h2 { font-size: 1.15rem; margin: 0 0 16px; }
-label { display: block; font-weight: 600; margin-bottom: 8px; }
-input { max-width: 100%; }
-fieldset { border: 1px solid #ccd9d2; border-radius: 8px; padding: 12px; margin: 16px 0 0; }
-legend { padding: 0 5px; font-weight: 600; }
-.hints { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.hints label { font-size: .88rem; }
-.hints input, .hints select { display: block; width: 100%; margin-top: 4px; border: 1px solid #a6bbb0; border-radius: 6px; padding: 7px; font: inherit; }
-video { width: 100%; max-height: 420px; background: #172624; border-radius: 8px; margin-top: 16px; }
-[hidden] { display: none !important; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-button { border: 1px solid #a6bbb0; background: white; color: #17392f; border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; }
-button.primary { background: #17583f; border-color: #17583f; color: white; }
-button:disabled { opacity: .5; cursor: default; }
-progress { width: 100%; accent-color: #17583f; }
-#status, .muted { color: #425853; font-size: .9rem; }
-#entries { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
-#entries li { border-top: 1px solid #dce5e0; padding: 12px 0; }
-#entries p { margin: 8px 0 0; }
-.time { font-variant-numeric: tabular-nums; font-size: .88rem; }
-@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } main { margin: 28px auto; } }
+:root{color-scheme:light;font:16px/1.45 "Inter","Segoe UI",system-ui,sans-serif;color:#172922;background:#f4f5f0;--green:#215941;--edge:#cfd6cd;--muted:#53645b}
+*{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}
+main{width:min(1420px,100%);margin:auto;padding:0 clamp(16px,3vw,48px) 32px}
+header,.section-head,.toolbar,.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--edge);margin-bottom:22px}
+h1,h2,p{margin:0}h1{font-size:clamp(20px,2.4vw,30px);letter-spacing:-.055em;font-weight:700;display:flex;align-items:center;gap:12px}
+.mark{display:inline-grid;place-items:center;background:#18372c;color:#ceef82;border-radius:9px;width:37px;height:37px;font-size:18px}
+h2{font-size:20px;letter-spacing:-.04em}.section-head{justify-content:space-between;margin-bottom:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(315px,1fr);align-items:start;gap:18px}
+section{min-width:0;background:#fff;border:1px solid var(--edge);border-radius:14px;padding:clamp(16px,2vw,24px)}
+button,select,input,textarea{font:inherit}button,select{border:1px solid #bdc9bf;border-radius:7px;color:#233c30;background:#fff;min-height:38px;padding:7px 12px;font-size:.88rem}
+button{cursor:pointer;font-weight:600}button:hover:enabled,select:hover:enabled{background:#f2f6ed;border-color:#6b8574}button:disabled{opacity:.5;cursor:default}
+button.primary,#download{background:#234c39;color:white;border-color:#234c39}
+button.primary:hover:enabled,#download:hover:enabled{background:#173c2a}
+:focus-visible{outline:3px solid #417ab8;outline-offset:3px}
+.stage{position:relative;background:#12271f;border-radius:10px;overflow:hidden;display:grid;place-items:center;min-width:0}
+.stage video,.stage canvas{display:block;width:100%;height:auto;max-height:53vh;object-fit:contain}
+.stage:has(#portrait:not([hidden])) video{display:none}
+.stage canvas{max-width:100%;width:auto;cursor:crosshair}
+.upload{min-height:clamp(190px,31vw,385px);width:100%;display:grid;align-content:center;justify-items:center;gap:13px;color:white;background:radial-gradient(ellipse at center,#264538 0%,#152e23 75%);cursor:pointer}
+.upload strong{font-size:20px;letter-spacing:-.035em}.upload small{color:#c4d3c7;font-size:14px}.upload .symbol{display:grid;place-items:center;width:52px;height:52px;border:1px solid #738c77;border-radius:13px;color:#d1ef9c;font-size:30px}
+#source{position:absolute;width:1px;height:1px;opacity:0}.stage:focus-within .upload{outline:3px solid #d1ef9c;outline-offset:-5px}
+.filename{min-width:0;overflow-wrap:anywhere;color:var(--muted);font-size:.85rem}
+.toolbar{margin:12px 0;justify-content:space-between}.muted,#status{color:var(--muted);font-size:.87rem}
+#status{margin-top:12px}#pickStatus:not(:empty){margin:6px 0}
+details{border-block:1px solid var(--edge);padding:10px 0;margin:14px 0}summary{cursor:pointer;font-size:.9rem;font-weight:650}
+fieldset{border:0;margin:12px 0;padding:0}legend{font-weight:650}fieldset p{margin:4px 0 10px}
+.hints{display:grid;grid-template-columns:1fr 1fr;gap:10px}.hints label,.setting{font-size:.85rem;font-weight:600}
+.hints input,.hints select,.setting select{display:block;width:100%;min-width:0;margin-top:4px;border:1px solid #bdc9bf;border-radius:6px;padding:7px;font:inherit}
+progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10px;text-align:center;color:var(--muted);background:#f6f8f3;border-radius:8px;margin-top:12px}
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px}.filters label{font-size:.82rem;color:var(--muted)}input[type=checkbox]{accent-color:var(--green)}
+#entries{list-style:none;padding:0;max-height:61vh;overflow:auto;overscroll-behavior:contain;margin:12px 0 0}
+#entries li{border-top:1px solid var(--edge);padding:14px 3px;overflow-wrap:anywhere}
+.time{font:600 .79rem ui-monospace,monospace;color:#215941;background:#edf4ec;border-color:#c7d9c7;min-height:30px;padding:4px 8px}
+.noteText{margin:9px 0 12px}.actions textarea{flex:1 0 100%;min-height:68px;border:1px solid #9bad9d;border-radius:6px;padding:8px}
+#entries .actions button{font-size:.8rem;min-height:32px;padding:4px 10px}
+#entries [data-review=confirmed] .time{background:#d6ebc8}#entries [data-review=dismissed] .noteText{color:var(--muted)}
+@media(max-width:800px){.layout{grid-template-columns:1fr}header{margin-bottom:14px}.stage video,.stage canvas{max-height:55vh}#entries{max-height:none;overflow:visible}}
+@media(max-width:430px){main{padding:0 10px 20px}header{padding:14px 0}.hints{grid-template-columns:1fr}section{padding:14px}.section-head{gap:6px}}
 </style>
 <main>
-  <header>
-    <h1>Video Activity Review</h1>
-    <p>Find moments to review and export timestamped observations.</p>
-  </header>
+  <header><h1><span class="mark" aria-hidden="true">▶</span>Video Activity Review</h1>      <div class="actions">
+        <button id="saveReview" disabled>Save review</button>
+        <button id="openReview" disabled>Open saved review</button>
+        <input id="reviewFile" type="file" accept=".json" hidden>
+      </div>
+</header>
   <div class="layout">
     <section aria-labelledby="source-title">
-      <h2 id="source-title">Source video</h2>
-      <label for="source">Choose a recording</label>
-      <input type="file" accept="video/*,.mkv,.avi" id="source">
-      <fieldset id="clothing">
+      <div class="section-head"><h2 id="source-title">Footage</h2><button id="replaceFile" hidden>Change recording</button></div>
+      <div class="stage">
+        <input type="file" accept="video/*,.mkv,.avi" id="source" aria-label="Choose a recording">
+        <label class="upload" for="source"><span aria-hidden="true" class="symbol">↑</span><strong>Choose a recording</strong><small>Open a video from your device</small></label>
+        <video id="player" controls preload="metadata" hidden></video>
+        <canvas id="portrait" hidden aria-label="Select the person's torso in this frame"></canvas>
+      </div>
+      <div class="toolbar"><span class="filename" id="filename"></span><div class="actions"><button id="pick" disabled>Select person</button><button id="clearPick" hidden>Clear selection</button></div></div>
+      <p id="pickStatus" class="muted"></p>
+      <details><summary>Claimant and analysis settings</summary>      <fieldset id="clothing">
         <legend>Claimant details</legend>
         <p class="muted">Optional. Choose a report label and describe what the person was wearing.</p>
         <div class="hints">
@@ -61,35 +79,23 @@ progress { width: 100%; accent-color: #17583f; }
           </label>
         </div>
       </fieldset>
-      <label for="interval">Movement detail</label>
-      <select id="interval">
-        <option value="4">Detailed (4-second segments)</option>
-        <option value="8">Faster overview (8-second segments)</option>
-      </select>
-      <video id="player" controls preload="metadata" hidden></video>
-      <button id="pick" disabled>Select person in current frame</button>
-      <button id="clearPick" hidden>Clear selection</button>
-      <canvas id="portrait" hidden style="width:100%;height:auto;cursor:crosshair" aria-label="Select the person's torso in this frame"></canvas>
-      <p id="pickStatus" class="muted"></p>
+
+      <label class="setting" for="interval">Movement detail<select id="interval"><option value="4">Detailed (4-second segments)</option><option value="8">Faster overview (8-second segments)</option></select></label></details>
       <div class="actions">
         <button class="primary" id="analyze" disabled>Analyze video</button>
         <button id="stop" disabled>Stop</button><button id="setup" hidden>Download analysis engine</button>
       </div>
-      <div class="actions">
-        <button id="saveReview" disabled>Save review</button>
-        <button id="openReview" disabled>Open saved review</button>
-        <input id="reviewFile" type="file" accept=".json" hidden>
-      </div>
-      <p id="status" role="status">Choose a browser-playable video, such as an H.264 MP4.</p>
-      <p class="muted">Keep the Video Activity Review launcher running while you use this tab.</p>
+
+      <p id="status" role="status">Choose a recording to begin.</p>
       <progress id="progress" value="0" max="1" aria-label="Analysis progress" hidden></progress>
     </section>
     <section aria-labelledby="notes-title">
-      <h2 id="notes-title">Activity notes</h2>
-      <p class="muted">Verify observations against the source footage. Select a timestamp to replay with a two-second lead-in. Confirm the notes you want in the report.</p>
-      <p id="empty" class="muted">Observations appear here as the video is analyzed.</p>
-      <label class="muted"><input type="checkbox" id="showQuiet"> Show segments without a clear action</label><ol id="entries"></ol>
-      <div class="actions"><button id="download" disabled>Export confirmed notes</button></div>
+      <div class="section-head"><h2 id="notes-title">Review notes</h2><button id="download" disabled>Export confirmed</button></div>
+      <p class="muted" id="tally">Select a timestamp to replay with a two-second lead-in.</p>
+      <div class="filters"><select id="decision" aria-label="Filter notes by decision"><option value="">All decisions</option><option value="draft">Needs review</option><option value="confirmed">Confirmed</option><option value="dismissed">Dismissed</option></select>
+      <label><input type="checkbox" id="showQuiet"> Include quiet segments</label></div>
+      <p id="empty" class="muted">Activity notes appear here during analysis.</p>
+      <ol id="entries"></ol>
     </section>
   </div>
 </main>
@@ -147,7 +153,10 @@ function syncControls() {
   clearPick.hidden = !reference;
   clothing.disabled = busy || rows.length > 0;
   interval.disabled = busy || rows.length > 0;
-  download.disabled = !rows.some(row => row.review === 'confirmed');
+  const confirmed = rows.filter(row => row.review === 'confirmed').length;
+  const pending = rows.filter(row => row.review === 'draft').length;
+  download.disabled = !confirmed;
+  document.querySelector('#tally').textContent = rows.length ? pending + ' needing review · ' + confirmed + ' confirmed' : 'Select a timestamp to replay with a two-second lead-in.';
 }
 
 window.addEventListener('beforeunload', event => {
@@ -213,11 +222,14 @@ function reset() {
   progress.value = 0;
 }
 
+document.querySelector('#replaceFile').onclick = () => source.click();
 source.addEventListener('click', event => {
   if (dirty && !window.confirm('Choose another recording and leave this unsaved review?')) event.preventDefault();
 });
 source.addEventListener('change', () => {
   reset();
+  document.querySelector('#decision').value = '';
+  document.querySelector('#tally').textContent = 'Select a timestamp to replay with a two-second lead-in.';
   reference = previousFrame = '';
   for (const key of hintFields) document.getElementById(key).value = '';
   document.querySelector('#claimant').value = '';
@@ -230,6 +242,10 @@ source.addEventListener('change', () => {
   analyze.disabled = true;
   const oldUrl = url;
   url = source.files[0] ? URL.createObjectURL(source.files[0]) : undefined;
+  document.querySelector('.upload').hidden = Boolean(url);
+  document.querySelector('#replaceFile').hidden = !url;
+  source.tabIndex = url ? -1 : 0;
+  document.querySelector('#filename').textContent = source.files[0]?.name || '';
   player.hidden = !url;
   if (url) player.src = url;
   else player.removeAttribute('src');
@@ -403,20 +419,23 @@ async function call(path, signal, body) {
 
 function updateEmptyNotes() {
   empty.hidden = visibleNotes > 0;
-  empty.textContent = rows.length ? 'No activity or uncertain segments to show so far.' :
+  empty.textContent = rows.length ? 'No notes match these filters.' :
     'Observations appear here as the video is analyzed.';
 }
 
 function applyVisibility(item) {
-  item.hidden = item.dataset.quiet === 'true' && !showQuiet.checked;
+  const decision = document.querySelector('#decision').value;
+  item.hidden = (item.dataset.quiet === 'true' && !showQuiet.checked) || (decision && item.dataset.review !== decision);
   if (!item.hidden) visibleNotes++;
 }
 
-showQuiet.addEventListener('change', () => {
+function filterNotes() {
   visibleNotes = 0;
   for (const item of entries.children) applyVisibility(item);
   updateEmptyNotes();
-});
+}
+showQuiet.onchange = filterNotes;
+document.querySelector('#decision').onchange = filterNotes;
 
 function addObservation(start, end, result) {
   const descriptions = result.events.map(event => {
@@ -457,6 +476,7 @@ function addObservation(start, end, result) {
 function renderRow(row) {
   const item = document.createElement('li');
   item.dataset.quiet = String(Boolean(row.quietState));
+  item.dataset.review = row.review;
   const button = (parent, title, action) => {
     const element = document.createElement('button');
     element.textContent = title;
@@ -478,6 +498,8 @@ function renderRow(row) {
   item.append(controls);
   const mark = state => {
     row.review = state;
+    item.dataset.review = state;
+    filterNotes();
     dirty = true;
     drawButtons();
     syncControls();
