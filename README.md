@@ -57,14 +57,14 @@ cycling, swimming, manual work, and other visible physical activity.
 Detailed review samples nine frames per four-second segment so brief movements are easier
 to see. Choose **Faster overview** for eight-second segments and fewer model calls.
 Both modes look for sitting down, standing up, straightening, turning, stepping,
-shifting weight, and visible head, arm, hand, and leg movements. Each segment gets one short note about its clearest movement. The vocabulary includes grasping,
+shifting weight, and visible head, arm, hand, and leg movements. Each segment gets a concise description of the visible action, its phases, and any objects involved. The model rechecks object names and interactions against the frames. The vocabulary includes grasping,
 releasing, reaching overhead, using hand support, stepping up or down, crawling,
 throwing, catching, and lowering objects. For lifts, pushes or pulls, catches,
 and hand support, the model checks the visual evidence a second time. Possible lifts
 are flagged for replay.
 Timestamps are relative to the start of playback. Use **Show segments without
 a clear action** to see quieter segments in the timeline. The text report contains only confirmed notes.
-Consecutive draft notes with the same movement are grouped when the model sees a continuous action by the same person. Reviewed or edited notes keep their original ranges.
+Consecutive draft notes with the same movement are grouped when their descriptions agree and the model sees a continuous action by the same person. New object or movement details keep their own timestamp. Reviewed or edited notes keep their original ranges.
 The app estimates an exposure adjustment for the analysis frames. You replay the original video.
 If most samples have too little light, highlight detail, or contrast, the note reads
 **Lighting obscures movement**. Visible frozen frames are marked unchanged.

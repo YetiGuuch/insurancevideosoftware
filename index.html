@@ -420,11 +420,8 @@ showQuiet.addEventListener('change', () => {
 
 function addObservation(start, end, result) {
   const descriptions = result.events.map(event => {
-    if (event.label === 'Lifting') return 'Possible lift. Replay to verify.';
     const note = event.description.replace(/\s+/g, ' ').trim();
-    if (/\b(?:lift(?:s|ed|ing)?|heavy|weightless|painless(?:ly)?)\b/i.test(note) ||
-        note.split(' ').length > 12) return event.label + '.';
-    return note;
+    return event.label === 'Lifting' ? note + ' Replay to verify the lift.' : note;
   });
   if (result.modelUnclear) descriptions.push('The model returned no readable activity note. Review this segment.');
   else if (result.state === 'unclear') descriptions.push('Unclear activity. Review this segment.');
@@ -442,10 +439,9 @@ function addObservation(start, end, result) {
   const label = result.events[0]?.label || '';
   const last = rows.at(-1);
   if (label && last?.label === label && last.end === start && result.continuous === true &&
-      last.review === 'draft' && !last.edited && !last.editing) {
+      last.descriptions.join(' ') === descriptions.join(' ') && last.review === 'draft' && !last.edited && !last.editing) {
     last.end = end;
     last.range = timestamp(last.start) + '–' + timestamp(end);
-    last.descriptions[last.descriptions.length - 1] = label === 'Lifting' ? 'Possible lift. Replay to verify.' : label + '.';
     entries.lastElementChild.querySelector('.time').textContent = last.range;
     entries.lastElementChild.querySelector('.noteText').textContent = last.descriptions.join(' ');
   } else {
