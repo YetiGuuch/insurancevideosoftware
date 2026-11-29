@@ -123,6 +123,7 @@ const frameCount = 9;
 let url;
 let run;
 let rows = [];
+let originalNotes = [];
 let visibleNotes = 0;
 let completion = '';
 let model = '';
@@ -212,6 +213,7 @@ function timestamp(seconds) {
 
 function reset() {
   rows = [];
+  originalNotes = [];
   visibleNotes = 0;
   model = '';
   completion = '';
@@ -359,6 +361,33 @@ function prepareLighting(pixels, width, height) {
   return 'adjusted';
 }
 
+function movingRegion(pixels, width, height) {
+  const xs = new Uint32Array(width), ys = new Uint32Array(height);
+  let total = 0;
+  const origin = n => ((n % 3) + Math.floor(n / 3) * 3 * height) * width;
+  for (let tile = 1; tile < 9; tile++) {
+    const previous = origin(tile-1), current = origin(tile);
+    for (let y = 0; y < height; y += 4) {
+      for (let x = 0; x < width; x += 4) {
+        const pos = y * width * 3 + x;
+        const a = (previous + pos) * 4, b = (current + pos) * 4;
+        const delta = Math.abs(pixels[a]-pixels[b]) + Math.abs(pixels[a+1]-pixels[b+1]) + Math.abs(pixels[a+2]-pixels[b+2]);
+        if (delta < 75) continue;
+        xs[x]++; ys[y]++; total++;
+      }
+    }
+  }
+  if (total < 12) return null;
+  function span(hist) {
+    let sum = 0, first = 0, last = hist.length - 1;
+    for (; first < last && sum + hist[first] < total * .025; first++) sum += hist[first];
+    sum = 0;
+    for (; last > first && sum + hist[last] < total * .025; last--) sum += hist[last];
+    return [first / hist.length, (last + 1) / hist.length];
+  }
+  return [...span(xs), ...span(ys)];
+}
+
 async function frameSheet(video, start, end, canvas, signal) {
   const scale = Math.min(384 / video.videoWidth, 320 / video.videoHeight);
   const width = Math.max(1, Math.round(video.videoWidth * scale));
@@ -388,11 +417,12 @@ async function frameSheet(video, start, end, canvas, signal) {
       }
     }
   }
+  const region = changed ? movingRegion(sheet.data, width, height) : null;
   const lighting = prepareLighting(sheet.data, width, height);
   if (lighting === 'unreadable') return {state: 'lighting_unclear', events: []};
 
   if (lighting === 'adjusted') context.putImageData(sheet, 0, 0);
-  return {image: canvas.toDataURL('image/jpeg', .82).split(',')[1], lighting, still: !changed};
+  return {image: canvas.toDataURL('image/jpeg', .82).split(',')[1], lighting, region, still: !changed};
 
 }
 
@@ -405,7 +435,33 @@ async function sampleMovement(video, start, end, canvas, signal) {
     // Two static views separated by a cut cannot establish a movement.
     return {state: early.image === late.image ? 'unchanged' : 'unclear', events: []};
   }
-  return {image: early.image, later: late.image,
+  // Take a second look at the moving area from the source resolution.
+  // With appearance cues, keep the whole scene so another person's motion cannot steer attribution.
+  let detail;
+  const regions = [early.region, late.region].filter(Boolean);
+  if (regions.length && !reference && !Object.keys(hints).length) {
+    const left = Math.min(...regions.map(r => r[0])), right = Math.max(...regions.map(r => r[1]));
+    const top = Math.min(...regions.map(r => r[2])), bottom = Math.max(...regions.map(r => r[3]));
+    const w = Math.min(1, Math.max(.4, right - left + .28));
+    const h = Math.min(1, Math.max(.55, bottom - top + .3));
+    const x = Math.max(0, Math.min(1-w, (left + right - w)/2));
+    const y = Math.max(0, Math.min(1-h, (top + bottom - h)/2));
+    const sw = w * video.videoWidth, sh = h * video.videoHeight;
+    const scale = Math.min(420/sw, 340/sh);
+    const dw = Math.max(1, Math.round(sw*scale)), dh = Math.max(1, Math.round(sh*scale));
+    const zoom = document.createElement('canvas');
+    zoom.width = 3*dw; zoom.height = 3*dh;
+    const ctx = zoom.getContext('2d', {alpha:false});
+    for (let i=0; i<9; i++) {
+      await seek(video, start + (end-start)*(i+.5)/9, signal);
+      ctx.drawImage(video, x*video.videoWidth, y*video.videoHeight, sw, sh, (i%3)*dw, Math.floor(i/3)*dh, dw, dh);
+    }
+    const sheet = ctx.getImageData(0,0,zoom.width,zoom.height);
+    const exposure = prepareLighting(sheet.data,dw,dh);
+    if (exposure === 'adjusted') ctx.putImageData(sheet,0,0);
+    if (exposure !== 'unreadable') detail = zoom.toDataURL('image/jpeg',.86).split(',')[1];
+  }
+  return {image: early.image, later: late.image, detail,
     lighting: early.lighting === 'adjusted' || late.lighting === 'adjusted' ? 'adjusted' : 'original'};
 }
 
@@ -453,7 +509,12 @@ document.querySelector('#decision').onchange = filterNotes;
 function addObservation(start, end, result) {
   const descriptions = result.events.map(event => {
     const note = event.description.replace(/\s+/g, ' ').trim();
-    return event.label === 'Lifting' ? note + ' Replay to verify the lift.' : note;
+    if (event.liftFrames) {
+      const [before,after,count] = event.liftFrames;
+      const at = frame => timestamp(start + (end-start)*(frame-.5)/count);
+      return 'Possible lift. Compare ' + at(before) + ' and ' + at(after) + '. Model proposal: ' + note;
+    }
+    return event.label === 'Lifting' ? 'Possible lift. Replay to verify. ' + note : note;
   });
   if (result.modelUnclear) descriptions.push('The model returned no readable activity note. Review this segment.');
   else if (result.state === 'unclear') descriptions.push('Unclear activity. Review this segment.');
@@ -468,6 +529,7 @@ function addObservation(start, end, result) {
   }
   const range = timestamp(start) + '–' + timestamp(end);
   const quiet = ['none_visible', 'no_match', 'match_inactive', 'unchanged'].includes(result.state);
+  if (originalNotes) originalNotes.push({start,end,state:result.state,text:descriptions.join(' ')});
   const label = result.events[0]?.label || '';
   const last = rows.at(-1);
   const sameNote = last?.descriptions.at(-1) === descriptions.at(-1);
@@ -723,7 +785,7 @@ saveReview.onclick = async () => {
     const snapshot = {version:1, key, duration:player.duration, position:player.currentTime,
       interval:Number(interval.value), claimant:document.querySelector('#claimant').value,
       hints:Object.fromEntries(hintFields.map(k => [k, document.getElementById(k).value])),
-      reference, needsPick, rows, model, completion};
+      reference, needsPick, rows, originalNotes, model, completion};
     saveBlob(new Blob([JSON.stringify(snapshot)], {type:'application/json'}), file.name + '.review.json');
     dirty = false;
   } catch (error) { status.textContent = 'Could not save review. ' + error.message; }
@@ -760,6 +822,7 @@ reviewFile.onchange = async () => {
     previousFrame = '';
     portrait.hidden = true;
     rows = data.rows;
+    originalNotes = Array.isArray(data.originalNotes) ? data.originalNotes : (rows.length ? null : []);
     reference = data.reference;
     needsPick = Boolean(reference && data.needsPick);
     pickStatus.textContent = needsPick ? 'Select the person again to continue.' : reference ? 'Person selection restored.' : '';

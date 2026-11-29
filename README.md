@@ -86,6 +86,20 @@ miss brief actions or mistake bending over an object for lifting it. Verify
 the notes against the original footage before relying on them for an
 insurance review.
 
+## Measure review quality
+
+Open [Review Benchmark](tools/Review-Benchmark.html) as a downloaded HTML file in your browser.
+Choose representative recordings, including uneventful ones. Have a reviewer independently
+watch each entire original and record its important movements, timestamps, and time spent.
+Lock that reference in the benchmark before opening the completed saved review from this
+build. Match each reference to an original software note, flag notes containing unsupported
+claims, and enter the assisted review time. Export the CSV before closing the benchmark.
+The counts compare original model output even when someone has edited or dismissed a note.
+
+General analysis takes an additional source-resolution look at moving areas. Person-focused
+analysis keeps the full view to avoid switching to a bystander. Proposed lifts require a
+before-and-after frame pair. Replay those timestamps to check object clearance.
+
 ## Reconnect to the launcher
 
 If the review tab loses its connection, start the EXE again or select **Open

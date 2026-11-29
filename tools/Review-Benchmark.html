@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blind review benchmark</title>
+<style>
+*{box-sizing:border-box}body{max-width:850px;margin:2rem auto;padding:0 1rem;color:#193428;background:#f5f7f2;font:16px/1.5 system-ui,sans-serif}section{background:white;border:1px solid #ccd4ca;border-radius:.8rem;padding:1.2rem;margin:1rem 0}h1,h2{line-height:1.2}label{display:block;margin:.7rem 0}textarea{width:100%;min-height:8rem}button,select,input,textarea{font:inherit;padding:.45rem}select{max-width:100%}button{cursor:pointer}ol{padding-left:1.5rem}li{padding:.5rem 0}output{display:block;white-space:pre-wrap}#message{color:#7c371e}
+</style>
+<h1>Blind review benchmark</h1>
+<section><h2>Independent review</h2>
+<p>Use an independent review of the entire original recording. Enter one timestamp and visible movement per line before opening the software results. Include recordings with no relevant movement.</p>
+<label>Recording ID <input id="record" required></label>
+<label>Video duration in seconds <input id="duration" type="number" min=".01" step="any"></label>
+<label>Manual review minutes <input id="manual" type="number" min=".01" step="any"></label>
+<label>Reference events <textarea id="reference" placeholder="00:01:12 Picks up a box from the floor"></textarea></label>
+<button id="lock">Lock reference</button></section>
+<section id="score" hidden><h2>Compare the software results</h2>
+<label>Completed review file for the same recording <input id="source" type="file" accept=".json"></label>
+<div id="answers" hidden><p>Match each reference event to a draft segment only if the correct person, action, and relevant object are described. Mark unsupported claims separately, even if part of the note is correct.</p>
+<h3>Reference matches</h3><ol id="matches"></ol><h3>Original activity notes</h3><ol id="claims"></ol>
+<label><input type="checkbox" id="checked"> I checked the original recording and every activity note for unsupported claims.</label>
+<label>Assisted review minutes, including replay and corrections <input id="assisted" type="number" step="any" min=".01"></label>
+<button id="finish">Record result</button></div></section>
+<p id="message" role="status"></p>
+<section id="results" hidden><h2>Results across scored recordings</h2><output id="summary"></output><button id="download">Download results CSV</button> <button id="next">Score another recording</button></section>
+<script>
+const el=id=>document.getElementById(id);
+const runs=[], keys=new Set();
+let refs=[], drafts=[], key='', loaded=false;
+function fail(msg){throw Error(msg)}
+function secs(text){
+ const parts=text.split(':').map(Number);
+ if(parts.length>1 && parts.slice(1).some(x=>x>=60))fail('Use a valid timestamp for each event.');
+ return parts.reduce((a,b)=>a*60+b,0);
+}
+function clock(s){return new Date(Math.floor(s)*1000).toISOString().slice(11,19)}
+function start(){
+ const length=Number(el('duration').value);
+ if(!el('record').value.trim() || !(length>0) || !(Number(el('manual').value)>0))fail('Enter the recording ID, duration, and manual review time.');
+ refs=el('reference').value.split(/\r?\n/).filter(x=>x.trim()).map(line=>{
+   const m=line.trim().match(/^(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)\s+(.+)$/);
+   if(!m)fail('Each event needs a timestamp followed by a description.');
+   const t=secs(m[1]);if(t>length)fail('A timestamp exceeds the recording duration.');
+   return {t,text:m[2]};
+ });
+ for(const id of ['record','duration','manual','reference','lock'])el(id).disabled=true;
+ el('score').hidden=false;
+}
+async function load(){
+ loaded=false;el('answers').hidden=true;
+ const data=JSON.parse(await el('source').files[0].text());
+ if(!Array.isArray(data.originalNotes)||!data.originalNotes.length)fail('Use a review started and saved with the benchmark-enabled build.');
+ if(data.completion!=='Complete'||typeof data.key!=='string'||!Number.isFinite(data.duration)||Math.abs(data.duration-Number(el('duration').value))>1)fail('Choose a completed review with matching duration.');
+ if(keys.has(data.key))fail('This recording has already been counted.');
+ let end=0;
+ for(const n of data.originalNotes){
+  if(n.start!==end||!Number.isFinite(n.end)||n.end<=end||typeof n.text!=='string')fail('The original segment sequence is incomplete.');
+  end=n.end;
+ }
+ if(Math.abs(end-data.duration)>.001)fail('The review does not cover the whole recording.');
+ drafts=data.originalNotes.filter(n=>n.state==='activity'); key=data.key;
+ const claims=el('claims'), matches=el('matches');claims.replaceChildren();matches.replaceChildren();
+ for(const [i,n] of drafts.entries()){
+  const li=document.createElement('li'), label=document.createElement('label'), box=document.createElement('input');
+  box.type='checkbox';label.append(box,' Unsupported claim');li.append(clock(n.start)+'–'+clock(n.end)+' '+n.text,label);claims.append(li);
+ }
+ for(const r of refs){
+  const li=document.createElement('li'), select=document.createElement('select');
+  select.setAttribute('aria-label','Match for '+r.text);select.add(new Option('Choose a result',''));select.add(new Option('Missed','miss'));
+  for(const {n,i} of drafts.map((n,i)=>({n,i})).sort((a,b)=>Math.abs(r.t-a.n.start)-Math.abs(r.t-b.n.start))){
+    select.add(new Option('#'+(i+1)+' '+clock(n.start)+' '+n.text,String(i)));
+  }
+  li.append(clock(r.t)+' '+r.text,document.createElement('br'),select);matches.append(li);
+ }
+ el('checked').checked=false;el('assisted').value='';el('answers').hidden=false;loaded=true;
+}
+const columns=['Recording','Video seconds','Reference events','Detected events','Missed events','Draft activity notes','Notes with unsupported claims','Manual minutes','Assisted minutes'];
+function finish(){
+ const choices=[...el('matches').querySelectorAll('select')].map(s=>s.value);
+ if(!loaded||keys.has(key)||choices.includes('')||!el('checked').checked||!(Number(el('assisted').value)>0))fail('Score every reference, check the notes, and enter assisted review time.');
+ const found=choices.filter(x=>x!=='miss').length;
+ runs.push([el('record').value.trim(),Number(el('duration').value),refs.length,found,refs.length-found,drafts.length,el('claims').querySelectorAll(':checked').length,Number(el('manual').value),Number(el('assisted').value)]);
+ keys.add(key);const sum=i=>runs.reduce((a,r)=>a+r[i],0);
+ el('summary').textContent=runs.length+' recording(s) · '+sum(3)+' of '+sum(2)+' reference events detected · '+sum(4)+' missed\n'+sum(6)+' of '+sum(5)+' draft notes contained unsupported claims\nMinutes per hour of footage: '+(sum(7)*3600/sum(1)).toFixed(1)+' manual, '+(sum(8)*3600/sum(1)).toFixed(1)+' assisted.';
+ el('score').hidden=true;el('results').hidden=false;el('next').disabled=false;
+}
+for(const [id,event,fn] of [['lock','click',start],['source','change',load],['finish','click',finish]])el(id).addEventListener(event,async()=>{el('message').textContent='';try{await fn()}catch(e){el('message').textContent=e.message}});
+el('next').onclick=()=>{for(const id of ['record','duration','manual','reference','lock']){el(id).disabled=false;if(id!=='lock')el(id).value=''}el('source').value='';el('answers').hidden=true;el('next').disabled=true;loaded=false;el('record').focus()};
+el('download').onclick=()=>{const csv=[columns,...runs].map(row=>row.map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='review-benchmark.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+</script></html>

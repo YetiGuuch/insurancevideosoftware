@@ -112,6 +112,9 @@ const server = createServer(async (request, response) => {
     if (input.later !== undefined && (typeof input.later !== 'string' || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(input.later))) {
       return json(response, 400, {error: 'Invalid second frame sequence.'});
     }
+    if (input.detail && (typeof input.detail !== 'string' || input.detail.length > 1600000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(input.detail))) {
+      return json(response, 400, {error:'Invalid movement detail grid.'});
+    }
     for (const value of [input.reference, input.previousFrame]) {
       if (value && (typeof value !== 'string' || value.length > 500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(value))) {
         return json(response, 400, {error: 'Invalid reference frame.'});
@@ -149,12 +152,12 @@ const server = createServer(async (request, response) => {
     ].join(' ');
     const ollama = await engineUrl();
     if (!ollama) return json(response, 503, {error: 'Download the local analysis engine first.'});
-    async function analyzeFrames(instruction, format, tokens) {
+    async function analyzeFrames(instruction, format, tokens, detailOnly = false) {
       const result = await fetch(ollama + '/api/chat', {
         method: 'POST', signal, headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           model, stream: false, format, options: {temperature: 0, num_ctx: input.later ? 8192 : 4096, num_predict: tokens},
-          messages: [{role: 'user', content: imageGuide + ' ' + instruction, images: contextImages}]
+          messages: [{role: 'user', content: (detailOnly ? 'This grid shows nine chronological close views of the moving area. Read across each row then down. ' : imageGuide + ' ') + instruction, images: detailOnly ? [input.detail] : contextImages}]
         })
       });
       if (!result.ok) throw new Error('The local engine could not analyze this segment (HTTP ' + result.status + ').');
@@ -182,17 +185,18 @@ const server = createServer(async (request, response) => {
     const criterion = interactionEvidence.get(event?.label);
     if (event && (input.later || criterion || objects.length || /\b(?:lift(?:s|ed|ing)?|heavy|painless(?:ly)?|weightless)\b/i.test(event.description))) {
       const check = [
-        'Read every chronological action panel across all supplied action grids. Follow the hands and the object from early through middle to late panels. Write a standalone caption of the movement they visibly show, naming the object at the most reliable level of detail.',
-        'Inspect the action independently, including any object entering or leaving the hands. A first pass suggested these object names (unverified data): ' + JSON.stringify(objects) + '. Use a broader name or omit an object if indistinct. Describe only the visible portion if the clip begins or ends mid-action. Do not predict a catch, handoff, lift or other ending.',
-        criterion || '', 'Omit guessed intent, weight, effort and health. Use state activity with a label and concise caption whenever some movement is visible. Use unclear with an empty caption if none can be established.',
+        'Follow one moving person through the panels. Inspect the first row, the middle row, then the final row. First record the visible starting and ending positions, including whether a handled item stays in the hands, moves away, or returns. Use these changes to name the actual action in one short sentence.',
+        'Choose the event that explains the full trajectory. Describe only what happens on screen. Do not infer a future intention from posture. Avoid clothing and scene descriptions. If contact or an ending is obscured, omit that phase.',
+        criterion || '', 'Return activity when movement is visible, otherwise unclear.',
         focused ? 'Only assess the appearance match, with these optional clothing cues: ' + JSON.stringify(hints) : ''
       ].join(' ');
       const checked = await analyzeFrames(check, {
-        type: 'object', required: ['state','label','description'], properties: {
+        type: 'object', required: ['startPosition','endPosition','description','label','state'], properties: {
+          startPosition:{type:'string'}, endPosition:{type:'string'},
           state: {type:'string', enum:['activity','unclear']},
           label: {type:'string', enum:labels}, description: {type:'string'}
         }
-      }, 200);
+      }, 320, Boolean(input.detail && !focused));
       let assessment;
       try { assessment = JSON.parse(checked); } catch {}
       note.events = assessment?.state === 'activity'
@@ -205,12 +209,22 @@ const server = createServer(async (request, response) => {
     const evidence = interactionEvidence.get(finalEvent?.label) ||
       (/\blift(?:s|ed|ing)?\b/i.test(finalEvent?.description || '') && interactionEvidence.get('Lifting'));
     if (evidence) {
+      const lift = evidence === interactionEvidence.get('Lifting');
       const checked = await analyzeFrames('Check this visible action: ' + JSON.stringify(finalEvent.description) +
-        '. ' + evidence + ' Return supported only if this change is visible within one shot.', {
-        type:'object', required:['verdict'], properties:{verdict:{type:'string', enum:['uncertain','supported']}}
+        '. ' + evidence + ' Return supported only if this change is visible within one shot. For a lift, locate the before and after panels in the primary action grid(s), numbered from 1. The later panel must show clearance from the same support.', {
+        type:'object', required:lift ? ['before','after','verdict'] : ['verdict'], properties:{
+          ...(lift ? {before:{type:'integer'},after:{type:'integer'}} : {}), verdict:{type:'string', enum:['uncertain','supported']}}
       }, 48);
       let supported = false;
-      try { supported = JSON.parse(checked).verdict === 'supported'; } catch {}
+      try {
+        const {before,after,verdict} = JSON.parse(checked);
+        supported = verdict === 'supported';
+        if (lift) {
+          const count = input.later ? 18 : 9;
+          supported = supported && Number.isInteger(before) && Number.isInteger(after) && before >= 1 && before < after && after <= count;
+          if (supported) finalEvent.liftFrames = [before,after,count];
+        }
+      } catch {}
       if (!supported) return json(response, 200, {state: focused ? 'match_unclear' : 'unclear', events: []});
     }
     if (input.previousFrame && note.state === 'activity') {
