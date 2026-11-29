@@ -465,6 +465,34 @@ async function sampleMovement(video, start, end, canvas, signal) {
     lighting: early.lighting === 'adjusted' || late.lighting === 'adjusted' ? 'adjusted' : 'original'};
 }
 
+// Revisit the gaps between the regular samples before classifying a detailed window as quiet.
+async function checkQuietWindow(video, start, end, signal) {
+  const canvas = document.createElement('canvas');
+  const scale = 96 / Math.max(video.videoWidth,video.videoHeight);
+  canvas.width = Math.max(1,Math.round(video.videoWidth*scale));
+  canvas.height = Math.max(1,Math.round(video.videoHeight*scale));
+  const ctx = canvas.getContext('2d', {willReadFrequently:true});
+  const count = Math.ceil((end-start)*24);
+  let previous;
+  for (let i=0; i<count; i++) {
+    const time = start + (end-start)*(i+.5)/count;
+    await seek(video,time,signal);
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    const frame = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    if (previous) {
+      let changed = 0;
+      for (let pos=0; pos<frame.length; pos+=4) {
+        const delta = Math.abs(frame[pos]-previous[pos]) + Math.abs(frame[pos+1]-previous[pos+1]) + Math.abs(frame[pos+2]-previous[pos+2]);
+        if (delta >= 85 && ++changed >= Math.max(6, Math.ceil(frame.length/4*.004))) {
+          return {state:'motion_unresolved', events:[], replayAt:time};
+        }
+      }
+    }
+    previous = frame;
+  }
+  return null;
+}
+
 async function call(path, signal, body) {
   let response;
   try {
@@ -509,16 +537,19 @@ document.querySelector('#decision').onchange = filterNotes;
 function addObservation(start, end, result) {
   const descriptions = result.events.map(event => {
     const note = event.description.replace(/\s+/g, ' ').trim();
-    if (event.liftFrames) {
-      const [before,after,count] = event.liftFrames;
-      const at = frame => timestamp(start + (end-start)*(frame-.5)/count);
-      return 'Possible lift. Compare ' + at(before) + ' and ' + at(after) + '. Model proposal: ' + note;
-    }
     return event.label === 'Lifting' ? 'Possible lift. Replay to verify. ' + note : note;
   });
+  if (result.state === 'lift_review') {
+    const [before,after,count] = result.liftFrames;
+    const at = frame => start + (end-start)*(frame-.5)/count;
+    result.replayAt = at(before);
+    descriptions.push('Check object clearance at ' + timestamp(at(before)) + ' and ' + timestamp(at(after)) +
+      '. Edit this note with what you see before confirming.');
+  }
   if (result.modelUnclear) descriptions.push('The model returned no readable activity note. Review this segment.');
   else if (result.state === 'unclear') descriptions.push('Unclear activity. Review this segment.');
   if (result.state === 'lighting_unclear') descriptions.push('Lighting obscures movement.');
+  if (result.state === 'motion_unresolved') descriptions.push('Image change at ' + timestamp(result.replayAt) + '. Replay to identify the cause.');
   if (result.state === 'unchanged') descriptions.push('Sampled frames unchanged.');
   if (result.state === 'none_visible') descriptions.push('No human activity visible in sampled frames.');
   if (result.state === 'no_match') descriptions.push('No clothing match visible in sampled frames.');
@@ -542,7 +573,7 @@ function addObservation(start, end, result) {
     entries.lastElementChild.querySelector('.time').textContent = last.range;
     entries.lastElementChild.querySelector('.noteText').textContent = last.descriptions.join(' ');
   } else {
-    const row = {start, end, range, descriptions, samples:18, label, review: 'draft', quietState: quiet ? result.state : null};
+    const row = {start, end, range, descriptions, samples:18, label, needsManualNote:result.state === 'lift_review', replayAt:result.replayAt, review: 'draft', quietState: quiet ? result.state : null};
     rows.push(row);
     renderRow(row);
   }
@@ -563,7 +594,7 @@ function renderRow(row) {
     return element;
   };
   const jump = button(item, row.range, () => {
-    player.currentTime = Math.max(0, row.start - 2);
+    player.currentTime = Math.max(0, (row.replayAt ?? row.start) - 2);
     player.play().catch(() => {});
   });
   jump.className = 'time';
@@ -585,13 +616,13 @@ function renderRow(row) {
   function drawButtons() {
     controls.replaceChildren();
     const confirm = button(controls, row.review === 'confirmed' ? 'Confirmed' : 'Confirm', () => mark('confirmed'));
-    confirm.disabled = row.review === 'confirmed';
+    confirm.disabled = row.review === 'confirmed' || (row.needsManualNote && !row.edited);
     button(controls, 'Edit', () => {
       row.editing = true;
       controls.replaceChildren();
       const input = document.createElement('textarea');
       input.setAttribute('aria-label', 'Edit observation');
-      input.value = row.descriptions.join(' ');
+      input.value = row.needsManualNote && !row.edited ? '' : row.descriptions.join(' ');
       controls.append(input);
       input.focus();
       button(controls, 'Save edit', () => {
@@ -667,11 +698,15 @@ analyze.addEventListener('click', async () => {
       const end = Math.min(start + segmentLength, duration);
       status.textContent = 'Analyzing segment ' + (index + 1) + ' of ' + total + ' (' + timestamp(start) + '–' + timestamp(end) + ')…';
       const sample = await sampleMovement(sampler, start, end, canvas, signal);
-      const result = sample.state ? sample : await call('/analyze', signal, {
+      let result = sample.state ? sample : await call('/analyze', signal, {
         ...sample, reference, previousFrame, hints,
         previousAction: previousFrame ? rows.at(-1)?.label : '',
         previousNote: previousFrame ? rows.at(-1)?.descriptions.at(-1) : ''
       });
+      if (segmentLength === 4 && ['unchanged','none_visible','match_inactive'].includes(result.state)) {
+        const unresolved = await checkQuietWindow(sampler,start,end,signal);
+        if (unresolved) result = unresolved;
+      }
       previousFrame = '';
       if (!sample.state && result.state === 'activity') {
         const tail = document.createElement('canvas');

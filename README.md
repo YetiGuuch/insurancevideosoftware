@@ -98,7 +98,11 @@ The counts compare original model output even when someone has edited or dismiss
 
 General analysis takes an additional source-resolution look at moving areas. Person-focused
 analysis keeps the full view to avoid switching to a bystander. Proposed lifts require a
-before-and-after frame pair. Replay those timestamps to check object clearance.
+before-and-after frame pair. A candidate lift goes to manual review. Replay the
+timestamps and enter your own observation before confirming it.
+Detailed mode rechecks otherwise quiet, unchanged, or inactive-match windows for image
+changes at up to 24 samples per second. A visible change gets a replay timestamp;
+lighting changes and camera motion can also trigger this flag. This adds decoding time.
 
 ## Reconnect to the launcher
 

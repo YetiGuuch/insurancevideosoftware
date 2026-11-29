@@ -185,27 +185,34 @@ const server = createServer(async (request, response) => {
     const criterion = interactionEvidence.get(event?.label);
     if (event && (input.later || criterion || objects.length || /\b(?:lift(?:s|ed|ing)?|heavy|painless(?:ly)?|weightless)\b/i.test(event.description))) {
       const check = [
-        'Follow one moving person through the panels. Inspect the first row, the middle row, then the final row. First record the visible starting and ending positions, including whether a handled item stays in the hands, moves away, or returns. Use these changes to name the actual action in one short sentence.',
-        'Choose the event that explains the full trajectory. Describe only what happens on screen. Do not infer a future intention from posture. Avoid clothing and scene descriptions. If contact or an ending is obscured, omit that phase.',
-        criterion || '', 'Return activity when movement is visible, otherwise unclear.',
+        'Review this proposed caption against the chronological panels: ' + JSON.stringify(event.description),
+        'Check the hands, feet and object in early, middle and late panels against a fixed landmark. Preserve supported movement phases, including a return or reversal. Revise if a phase is missing, the proposal guesses, or the object or actor is wrong. Do not turn a moving object into a moving body. Avoid screen directions, scenery and clothing.',
+        criterion || '', 'Choose keep if the visible action is correctly captured, revise if you can correct it, or unclear if no attributable action is established. Give one concise corrected sentence for revise.',
         focused ? 'Only assess the appearance match, with these optional clothing cues: ' + JSON.stringify(hints) : ''
       ].join(' ');
       const checked = await analyzeFrames(check, {
-        type: 'object', required: ['startPosition','endPosition','description','label','state'], properties: {
-          startPosition:{type:'string'}, endPosition:{type:'string'},
-          state: {type:'string', enum:['activity','unclear']},
-          label: {type:'string', enum:labels}, description: {type:'string'}
+        type:'object', required:['decision','label','description'], properties:{
+          decision:{type:'string',enum:['keep','revise','unclear']},
+          label:{type:'string',enum:labels}, description:{type:'string'}
         }
-      }, 320, Boolean(input.detail && !focused));
+      }, 250, Boolean(input.detail && !focused));
       let assessment;
       try { assessment = JSON.parse(checked); } catch {}
-      note.events = assessment?.state === 'activity'
-        ? parseObservation(JSON.stringify({state:'activity', events:[assessment]}), states, focused).events : [];
+      if (assessment?.decision !== 'keep') {
+        note.events = assessment?.decision === 'revise'
+          ? parseObservation(JSON.stringify({state:'activity', events:[assessment]}), states, focused).events : [];
+      }
       if (!note.events.length || /\b(?:heavy|weightless|painless(?:ly)?)\b/i.test(note.events[0].description)) {
         return json(response, 200, {state: focused ? 'match_unclear' : 'unclear', events: []});
       }
     }
     const finalEvent = note.events[0];
+    // Grid-relative directions are especially unreliable in tracking shots.
+    // Retain the observed action if only its screen trajectory is speculative.
+    if (finalEvent && /(?:top|bottom)[ -](?:left|right)|(?:left to right|right to left)/i.test(finalEvent.description)) {
+      if (finalEvent.label === 'Crawling') finalEvent.description = 'Crawls across the visible surface.';
+      else if (['Walking','Running','Cycling','Swimming'].includes(finalEvent.label)) finalEvent.description = finalEvent.label + '.';
+    }
     const evidence = interactionEvidence.get(finalEvent?.label) ||
       (/\blift(?:s|ed|ing)?\b/i.test(finalEvent?.description || '') && interactionEvidence.get('Lifting'));
     if (evidence) {
@@ -222,10 +229,14 @@ const server = createServer(async (request, response) => {
         if (lift) {
           const count = input.later ? 18 : 9;
           supported = supported && Number.isInteger(before) && Number.isInteger(after) && before >= 1 && before < after && after <= count;
-          if (supported) finalEvent.liftFrames = [before,after,count];
+          // Frame indices locate a candidate; they are not proof of object clearance.
+          if (supported) return json(response, 200, {state:'lift_review', events:[], liftFrames:[before,after,count]});
         }
       } catch {}
       if (!supported) return json(response, 200, {state: focused ? 'match_unclear' : 'unclear', events: []});
+    }
+    if (finalEvent && /\b(?:caption|proposed note|incorrectly implies|does not|not visible|not throwing|not lifting|no evidence)\b/i.test(finalEvent.description)) {
+      return json(response, 200, {state:focused ? 'match_unclear' : 'unclear', events:[]});
     }
     if (input.previousFrame && note.state === 'activity') {
       try {
