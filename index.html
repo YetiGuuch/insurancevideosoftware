@@ -37,6 +37,7 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
 .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px}.filters label{font-size:.82rem;color:var(--muted)}input[type=checkbox]{accent-color:var(--green)}
 #entries{list-style:none;padding:0;max-height:61vh;overflow:auto;overscroll-behavior:contain;margin:12px 0 0}
 #entries li{border-top:1px solid var(--edge);padding:14px 3px;overflow-wrap:anywhere}
+#entries li[aria-current=true]{background:#edf5ef;box-shadow:inset 3px 0 #286247;padding-left:12px}
 .time{font:600 .79rem ui-monospace,monospace;color:#215941;background:#edf4ec;border-color:#c7d9c7;min-height:30px;padding:4px 8px}
 .noteText{margin:9px 0 12px}.actions textarea{flex:1 0 100%;min-height:68px;border:1px solid #9bad9d;border-radius:6px;padding:8px}
 #entries .actions button{font-size:.8rem;min-height:32px;padding:4px 10px}
@@ -92,6 +93,8 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
     <section aria-labelledby="notes-title">
       <div class="section-head"><h2 id="notes-title">Review notes</h2><button id="download" disabled>Export confirmed</button></div>
       <p class="muted" id="tally">Select a timestamp to replay with a two-second lead-in.</p>
+      <p class="muted" id="shortcutHint">During playback, press <kbd>I</kbd> to mark an action start and <kbd>O</kbd> to mark its end. Press <kbd>C</kbd> to confirm the selected draft and advance.</p>
+      <span role="status" id="reviewMessage"></span>
       <button id="addAction" disabled>Add missed action</button>
       <form id="actionForm" hidden><fieldset><legend>Missed action</legend>
         <label>Start (seconds) <input name="start" type="number" min="0" step="any" required></label>
@@ -182,16 +185,86 @@ function reviewSummary() {
   return (confirmed.length - rewritten) + ' confirmed as written · ' + rewritten + ' confirmed after editing · ' + added + ' reviewer-added and confirmed';
 }
 
-addAction.onclick = () => {
-  player.pause();
+const reviewMessage = document.querySelector('#reviewMessage');
+let selectedCard;
+let replayEnd = null;
+let replayFrame = 0;
+
+function selectCard(item) {
+  selectedCard?.removeAttribute('aria-current');
+  selectedCard = item;
+  if (item) item.setAttribute('aria-current', 'true');
+}
+function clearReplay() {
+  replayEnd = null;
+  cancelAnimationFrame(replayFrame);
+}
+function checkReplay() {
+  cancelAnimationFrame(replayFrame);
+  if (replayEnd === null || player.paused || player.seeking) return;
+  if (player.currentTime >= replayEnd) {
+    const end = replayEnd;
+    clearReplay();
+    player.pause();
+    player.currentTime = end;
+  } else replayFrame = requestAnimationFrame(checkReplay);
+}
+player.addEventListener('playing', checkReplay);
+player.addEventListener('seeked', checkReplay);
+player.addEventListener('timeupdate', checkReplay);
+player.addEventListener('ended', clearReplay);
+function playNote(row, item, exact) {
+  clearReplay();
+  selectCard(item);
+  const start = exact ? row.start : Math.max(0, (row.replayAt ?? row.start) - 2);
+  if (exact && row.end === start) {
+    player.pause();
+    player.currentTime = start;
+    return;
+  }
+  if (exact) replayEnd = row.end;
+  player.currentTime = start;
+  player.play().then(checkReplay).catch(() => {});
+}
+function openAction() {
   if (form.hidden) {
     form.elements.start.max = form.elements.end.max = player.duration;
     form.elements.start.value = form.elements.end.value = player.currentTime;
     form.hidden = false;
   }
-  form.elements.note.focus();
   syncControls();
+}
+addAction.onclick = () => {
+  clearReplay();
+  player.pause();
+  openAction();
+  form.elements.note.focus();
 };
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+      event.shiftKey || event.target.closest?.('input, textarea, select, [contenteditable=true]')) return;
+  const key = event.key.toLowerCase();
+  if (key === 'i' && !addAction.disabled && form.hidden) {
+    event.preventDefault();
+    clearReplay();
+    openAction();
+    reviewMessage.textContent = 'Start marked at ' + timestamp(player.currentTime) + '. Press O at the end.';
+  } else if (key === 'o' && !form.hidden && !addAction.disabled) {
+    event.preventDefault();
+    player.pause();
+    form.elements.end.value = player.currentTime;
+    form.oninput();
+    form.elements.note.focus();
+    reviewMessage.textContent = 'End marked. Describe the action.';
+  } else if (key === 'c' && form.hidden) {
+    const card = event.target.closest?.('#entries li') || selectedCard;
+    const next = card?.querySelector('.confirmNext');
+    if (card && !card.hidden && next && !next.disabled) {
+      event.preventDefault();
+      next.click();
+    }
+  }
+});
 document.querySelector('#useEnd').onclick = () => {
   form.elements.end.value = player.currentTime;
   form.elements.end.setCustomValidity('');
@@ -201,6 +274,7 @@ form.oninput = () => {
   form.elements.note.setCustomValidity('');
 };
 function closeForm() {
+  reviewMessage.textContent = '';
   form.reset();
   form.oninput();
   form.hidden = true;
@@ -274,6 +348,8 @@ function timestamp(seconds) {
 }
 
 function reset() {
+  clearReplay();
+  selectCard(null);
   rows = [];
   manualNotes = [];
   closeForm();
@@ -659,11 +735,10 @@ function renderRow(row) {
     parent.append(element);
     return element;
   };
-  const jump = button(item, row.range, () => {
-    player.currentTime = Math.max(0, (row.replayAt ?? row.start) - 2);
-    player.play().catch(() => {});
-  });
+  const jump = button(item, row.range, () => playNote(row, item, false));
   jump.className = 'time';
+  button(item, 'Replay segment', () => playNote(row, item, true));
+  item.addEventListener('focusin', () => selectCard(item));
   const note = document.createElement('p');
   note.className = 'noteText';
   note.textContent = row.descriptions.join(' ');
@@ -707,6 +782,25 @@ function renderRow(row) {
     });
     button(controls, row.review === 'dismissed' ? 'Undo dismissal' : 'Dismiss',
       () => mark(row.review === 'dismissed' ? 'draft' : 'dismissed'));
+    if (row.review === 'draft') {
+      const advance = button(controls, 'Confirm & next', () => {
+        mark('confirmed');
+        const drafts = Array.from(entries.children).filter(other => !other.hidden && other.dataset.review === 'draft');
+        const next = drafts.find(other => item.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) || drafts[0];
+        clearReplay();
+        player.pause();
+        if (next) {
+          reviewMessage.textContent = '';
+          next.querySelector('.time').focus();
+          next.querySelector('.time').click();
+        } else {
+          selectCard(null);
+          reviewMessage.textContent = 'All visible drafts reviewed.';
+        }
+      });
+      advance.className = 'confirmNext';
+      advance.disabled = confirm.disabled;
+    }
     if (row.review === 'dismissed') controls.prepend('Dismissed ');
   }
   drawButtons();
