@@ -390,10 +390,23 @@ async function frameSheet(video, start, end, canvas, signal) {
   }
   const lighting = prepareLighting(sheet.data, width, height);
   if (lighting === 'unreadable') return {state: 'lighting_unclear', events: []};
-  if (!changed) return {state: 'unchanged', events: []};
-  if (lighting === 'adjusted') context.putImageData(sheet, 0, 0);
-  return {image: canvas.toDataURL('image/jpeg', .82).split(',')[1], lighting};
 
+  if (lighting === 'adjusted') context.putImageData(sheet, 0, 0);
+  return {image: canvas.toDataURL('image/jpeg', .82).split(',')[1], lighting, still: !changed};
+
+}
+
+async function sampleMovement(video, start, end, canvas, signal) {
+  const middle = (start + end) / 2;
+  const early = await frameSheet(video, start, middle, canvas, signal);
+  const late = await frameSheet(video, middle, end, canvas, signal);
+  if (early.state || late.state) return {state: 'lighting_unclear', events: []};
+  if (early.still && late.still) {
+    // Two static views separated by a cut cannot establish a movement.
+    return {state: early.image === late.image ? 'unchanged' : 'unclear', events: []};
+  }
+  return {image: early.image, later: late.image,
+    lighting: early.lighting === 'adjusted' || late.lighting === 'adjusted' ? 'adjusted' : 'original'};
 }
 
 async function call(path, signal, body) {
@@ -457,14 +470,17 @@ function addObservation(start, end, result) {
   const quiet = ['none_visible', 'no_match', 'match_inactive', 'unchanged'].includes(result.state);
   const label = result.events[0]?.label || '';
   const last = rows.at(-1);
-  if (label && last?.label === label && last.end === start && result.continuous === true &&
-      last.descriptions.join(' ') === descriptions.join(' ') && last.review === 'draft' && !last.edited && !last.editing) {
+  const sameNote = last?.descriptions.at(-1) === descriptions.at(-1);
+  if (label && last?.label && last.end === start && result.continuous === true &&
+      ((last.label === label && sameNote) || result.nextPhase === true) && last.review === 'draft' && !last.edited && !last.editing) {
+    if (!sameNote) last.descriptions.push(descriptions.at(-1));
+    last.label = label;
     last.end = end;
     last.range = timestamp(last.start) + '–' + timestamp(end);
     entries.lastElementChild.querySelector('.time').textContent = last.range;
     entries.lastElementChild.querySelector('.noteText').textContent = last.descriptions.join(' ');
   } else {
-    const row = {start, end, range, descriptions, label, review: 'draft', quietState: quiet ? result.state : null};
+    const row = {start, end, range, descriptions, samples:18, label, review: 'draft', quietState: quiet ? result.state : null};
     rows.push(row);
     renderRow(row);
   }
@@ -588,10 +604,11 @@ analyze.addEventListener('click', async () => {
       const start = index * segmentLength;
       const end = Math.min(start + segmentLength, duration);
       status.textContent = 'Analyzing segment ' + (index + 1) + ' of ' + total + ' (' + timestamp(start) + '–' + timestamp(end) + ')…';
-      const sample = await frameSheet(sampler, start, end, canvas, signal);
+      const sample = await sampleMovement(sampler, start, end, canvas, signal);
       const result = sample.state ? sample : await call('/analyze', signal, {
         ...sample, reference, previousFrame, hints,
-        previousAction: previousFrame ? rows.at(-1)?.label : ''
+        previousAction: previousFrame ? rows.at(-1)?.label : '',
+        previousNote: previousFrame ? rows.at(-1)?.descriptions.at(-1) : ''
       });
       previousFrame = '';
       if (!sample.state && result.state === 'activity') {
@@ -669,7 +686,7 @@ download.addEventListener('click', () => {
     'Claimant label selected by reviewer: ' + (claimant || 'Unspecified'),
     'Clothing cues: ' + (Object.entries(hints).map(([key, value]) => hintLabels[key] + '=' + value.replace(/\s+/g, ' ')).join(', ') || 'None supplied'),
     'Analysis: ' + (completion || 'In progress') + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
-    'Method: Nine sampled frames per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.',
+    'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.',
     'Reviewer-confirmed observations. Times are relative to the recording.'
   ];
   const body = rows.filter(row => row.review === 'confirmed')

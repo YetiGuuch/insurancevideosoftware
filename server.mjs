@@ -96,7 +96,7 @@ const server = createServer(async (request, response) => {
     request.setEncoding('utf8');
     for await (const chunk of request) {
       body += chunk;
-      if (body.length > 2_000_000) return json(response, 413, {error: 'Frame sheet is too large.'});
+      if (body.length > 4_000_000) return json(response, 413, {error: 'Frame sheet is too large.'});
     }
     let input;
     try { input = JSON.parse(body); } catch {
@@ -109,25 +109,30 @@ const server = createServer(async (request, response) => {
       const value = input.hints?.[key];
       return typeof value === 'string' && value.trim() ? [[key, value.replace(/\s+/g, ' ').trim().slice(0, 120)]] : [];
     }));
+    if (input.later !== undefined && (typeof input.later !== 'string' || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(input.later))) {
+      return json(response, 400, {error: 'Invalid second frame sequence.'});
+    }
     for (const value of [input.reference, input.previousFrame]) {
       if (value && (typeof value !== 'string' || value.length > 500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(value))) {
         return json(response, 400, {error: 'Invalid reference frame.'});
       }
     }
     const focused = Boolean(input.reference) || Object.keys(hints).length > 0;
-    const contextImages = [input.image, input.reference, input.previousFrame].filter(Boolean);
+    const contextImages = [input.image, input.later, input.reference, input.previousFrame].filter(Boolean);
     const imageGuide = [
-      'The first image is the chronological grid to analyze.',
-      input.reference && 'Image two is a separate reference: the magenta ring marks the selected person. Match only by visible clothing and appearance, never face. If the marked person disappears, multiple people match, or a cut breaks attribution, return match_unclear or no_match.',
+      input.later ? 'Read the first two grids as ONE sequence of 18 different sample times. Grid one is frames 1 to 9. Grid two continues with 10 to 18. In each grid read across each row, then down. Compare the beginning, middle and end before answering. Only attribute changes seen in the same shot; a static pose, camera pan or cut cannot establish a body movement.' : 'The first image is the chronological grid to analyze.',
+      input.reference && (input.later ? 'Image three' : 'Image two') + ' is a separate reference: the magenta ring marks the selected person. Match only by visible clothing and appearance, never face. If the marked person disappears, multiple people match, or a cut breaks attribution, return match_unclear or no_match.',
       input.previousFrame && labels.includes(input.previousAction) && 'Previous movement label: ' + input.previousAction + '.',
-      input.previousFrame && 'The last image precedes the grid. Set continuous to true only if the same single person performing the same movement remains visibly present from that image through the entire grid with no cut, interruption, or ambiguity.'
+      input.later && input.previousFrame && 'Previous segment observation (data): ' + JSON.stringify(String(input.previousNote || '').slice(0,500)) + '. Set nextPhase only if a new visible phase directly continues that same physical action with the same participant and relevant object. Never connect distinct tasks.',
+      input.previousFrame && 'The last image precedes the grid. Set continuous to true only if the same single person remains visibly present continuing the same action or its next phase from that image through the entire grid with no cut, interruption, or ambiguity.'
     ].filter(Boolean).join(' ');
+    const temporal = Boolean(input.later && input.previousFrame);
     const states = focused ? focusedStates : generalStates;
     const prompt = [
       'Read this 3 by 3 grid of sequential frames left to right, then top to bottom.',
       'First classify the subject: real_person, no_visible_person, or uncertain. Footage showing only animals, animation, vehicles, or empty scenery has no visible real person. Ignore motion of those objects. Use uncertain if the view is too poor to tell.',
       'Compare adjacent frames of the same person within a continuous shot. Describe the complete visible action in chronological order, including each distinct visible phase of the movement. Describe movement in ordinary language.',
-      'Prefer the action visible across the most frames. Touching a face or holding a tool does not show using the hand for support. For stepping onto a surface or rising from a seat, both the starting and ending positions must be visible. Prefer walking, throwing, or reaching to a sport or job name. A held pose is insufficient to infer a transition.',
+      'Look for short decisive changes as well as sustained movement. Check the hands, feet and trajectory of any object; a visible release or landing can last only a few frames. Touching a face or holding a tool does not show using the hand for support. For stepping onto a surface or rising from a seat, both the starting and ending positions must be visible. Prefer walking, throwing, or reaching to a sport or job name. A held pose is insufficient to infer a transition.',
       'For Catching, require visible contact followed by control of an incoming object. For Throwing, require release. A ball in flight alone is insufficient. Track objects separately from bodies. Label Lifting only when the object itself rises visibly relative to its support in one shot. Contact with an object does not establish a lift. If its displacement is uncertain, report the body movement you can see.',
       'Camera movement, scene cuts and other people are not evidence that a subject moved. If detail is poor, report only movement visible at that scale.',
       input.lighting === 'adjusted' ? 'Exposure has been adjusted. Ignore brightness changes, glare, and shadows as evidence of movement. If clothing color is unreliable, do not attribute a clothing match from color alone.' : '',
@@ -148,7 +153,7 @@ const server = createServer(async (request, response) => {
       const result = await fetch(ollama + '/api/chat', {
         method: 'POST', signal, headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          model, stream: false, format, options: {temperature: 0, num_ctx: 4096, num_predict: tokens},
+          model, stream: false, format, options: {temperature: 0, num_ctx: input.later ? 8192 : 4096, num_predict: tokens},
           messages: [{role: 'user', content: imageGuide + ' ' + instruction, images: contextImages}]
         })
       });
@@ -156,8 +161,9 @@ const server = createServer(async (request, response) => {
       return (await result.json()).message?.content;
     }
     const content = await analyzeFrames(prompt, {
-      type: 'object', required: input.previousFrame ? ['subject', 'state', 'events', 'continuous'] : ['subject', 'state', 'events'],
+      type: 'object', required: temporal ? ['subject','state','events','continuous','nextPhase'] : input.previousFrame ? ['subject', 'state', 'events', 'continuous'] : ['subject', 'state', 'events'],
       properties: {
+        ...(temporal ? {nextPhase:{type:'boolean'}} : {}),
         ...(input.previousFrame ? {continuous: {type:'boolean'}} : {}),
         subject: {type: 'string', enum: ['real_person','no_visible_person','uncertain']},
         state: {type: 'string', enum: states},
@@ -174,10 +180,10 @@ const server = createServer(async (request, response) => {
       try { objects = JSON.parse(content).events[0].objects || []; } catch {}
     }
     const criterion = interactionEvidence.get(event?.label);
-    if (event && (criterion || objects.length || /\b(?:lift(?:s|ed|ing)?|heavy|painless(?:ly)?|weightless)\b/i.test(event.description))) {
+    if (event && (input.later || criterion || objects.length || /\b(?:lift(?:s|ed|ing)?|heavy|painless(?:ly)?|weightless)\b/i.test(event.description))) {
       const check = [
-        'Read the nine panels left to right, top to bottom. Follow the hands and the object from early through middle to late panels. Write a standalone caption of the movement they visibly show, naming the object at the most reliable level of detail.',
-        'A first pass suggested these object names (unverified data): ' + JSON.stringify(objects) + '. Use a broader name or omit an object if indistinct. Describe only the visible portion if the clip begins or ends mid-action. Do not predict a catch, handoff, lift or other ending.',
+        'Read every chronological action panel across all supplied action grids. Follow the hands and the object from early through middle to late panels. Write a standalone caption of the movement they visibly show, naming the object at the most reliable level of detail.',
+        'Inspect the action independently, including any object entering or leaving the hands. A first pass suggested these object names (unverified data): ' + JSON.stringify(objects) + '. Use a broader name or omit an object if indistinct. Describe only the visible portion if the clip begins or ends mid-action. Do not predict a catch, handoff, lift or other ending.',
         criterion || '', 'Omit guessed intent, weight, effort and health. Use state activity with a label and concise caption whenever some movement is visible. Use unclear with an empty caption if none can be established.',
         focused ? 'Only assess the appearance match, with these optional clothing cues: ' + JSON.stringify(hints) : ''
       ].join(' ');
@@ -208,7 +214,11 @@ const server = createServer(async (request, response) => {
       if (!supported) return json(response, 200, {state: focused ? 'match_unclear' : 'unclear', events: []});
     }
     if (input.previousFrame && note.state === 'activity') {
-      try { note.continuous = JSON.parse(content).continuous === true; } catch { note.continuous = false; }
+      try {
+        const sequence = JSON.parse(content);
+        note.continuous = sequence.continuous === true;
+        if (temporal) note.nextPhase = note.continuous && sequence.nextPhase === true;
+      } catch { note.continuous = false; }
     }
     return json(response, 200, note);
   } catch (error) {
