@@ -92,6 +92,14 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
     <section aria-labelledby="notes-title">
       <div class="section-head"><h2 id="notes-title">Review notes</h2><button id="download" disabled>Export confirmed</button></div>
       <p class="muted" id="tally">Select a timestamp to replay with a two-second lead-in.</p>
+      <button id="addAction" disabled>Add missed action</button>
+      <form id="actionForm" hidden><fieldset><legend>Missed action</legend>
+        <label>Start (seconds) <input name="start" type="number" min="0" step="any" required></label>
+        <label>End (seconds) <input name="end" type="number" min="0" step="any" required></label>
+        <button type="button" id="useEnd">Use playback time for end</button>
+        <label>What happened? <textarea name="note" required placeholder="Describe the movement, object if visible, and how the action ended."></textarea></label>
+        <div class="actions"><button class="primary">Add and confirm</button><button type="button" id="cancelAction">Cancel</button></div>
+      </fieldset></form>
       <div class="filters"><select id="decision" aria-label="Filter notes by decision"><option value="">All decisions</option><option value="draft">Needs review</option><option value="confirmed">Confirmed</option><option value="dismissed">Dismissed</option></select>
       <label><input type="checkbox" id="showQuiet"> Include quiet segments</label></div>
       <p id="empty" class="muted">Activity notes appear here during analysis.</p>
@@ -123,6 +131,10 @@ const frameCount = 9;
 let url;
 let run;
 let rows = [];
+let manualNotes = [];
+const cards = new WeakMap();
+const form = document.querySelector('#actionForm');
+const addAction = document.querySelector('#addAction');
 let originalNotes = [];
 let visibleNotes = 0;
 let completion = '';
@@ -154,11 +166,61 @@ function syncControls() {
   clearPick.hidden = !reference;
   clothing.disabled = busy || rows.length > 0;
   interval.disabled = busy || rows.length > 0;
-  const confirmed = rows.filter(row => row.review === 'confirmed').length;
-  const pending = rows.filter(row => row.review === 'draft').length;
+  addAction.disabled = !loaded || busy;
+  analyze.disabled ||= !form.hidden;
+  const all = [...rows, ...manualNotes];
+  const confirmed = all.filter(row => row.review === 'confirmed').length;
+  const pending = all.filter(row => row.review === 'draft').length;
   download.disabled = !confirmed;
-  document.querySelector('#tally').textContent = rows.length ? pending + ' needing review · ' + confirmed + ' confirmed' : 'Select a timestamp to replay with a two-second lead-in.';
+  document.querySelector('#tally').textContent = all.length ? pending + ' needing review · ' + reviewSummary() : 'Select a timestamp to replay with a two-second lead-in.';
 }
+
+function reviewSummary() {
+  const confirmed = rows.filter(row => row.review === 'confirmed');
+  const rewritten = confirmed.filter(row => row.edited).length;
+  const added = manualNotes.filter(row => row.review === 'confirmed').length;
+  return (confirmed.length - rewritten) + ' confirmed as written · ' + rewritten + ' confirmed after editing · ' + added + ' reviewer-added and confirmed';
+}
+
+addAction.onclick = () => {
+  player.pause();
+  if (form.hidden) {
+    form.elements.start.max = form.elements.end.max = player.duration;
+    form.elements.start.value = form.elements.end.value = player.currentTime;
+    form.hidden = false;
+  }
+  form.elements.note.focus();
+  syncControls();
+};
+document.querySelector('#useEnd').onclick = () => {
+  form.elements.end.value = player.currentTime;
+  form.elements.end.setCustomValidity('');
+};
+form.oninput = () => {
+  form.elements.end.setCustomValidity('');
+  form.elements.note.setCustomValidity('');
+};
+function closeForm() {
+  form.reset();
+  form.oninput();
+  form.hidden = true;
+}
+document.querySelector('#cancelAction').onclick = () => { closeForm(); syncControls(); };
+form.onsubmit = event => {
+  event.preventDefault();
+  const start = form.elements.start.valueAsNumber, end = form.elements.end.valueAsNumber;
+  const text = form.elements.note.value.trim();
+  if (end < start) form.elements.end.setCustomValidity('End must be at or after the start.');
+  if (!text) form.elements.note.setCustomValidity('Enter an observation.');
+  if (!form.reportValidity()) return;
+  const row = {start, end, range:timestamp(start) + '–' + timestamp(end), descriptions:[text], review:'confirmed'};
+  manualNotes.push(row);
+  renderRow(row);
+  closeForm();
+  dirty = true;
+  filterNotes();
+  syncControls();
+};
 
 window.addEventListener('beforeunload', event => {
   if (dirty) { event.preventDefault(); event.returnValue = ''; }
@@ -213,6 +275,8 @@ function timestamp(seconds) {
 
 function reset() {
   rows = [];
+  manualNotes = [];
+  closeForm();
   originalNotes = [];
   visibleNotes = 0;
   model = '';
@@ -516,7 +580,7 @@ async function call(path, signal, body) {
 
 function updateEmptyNotes() {
   empty.hidden = visibleNotes > 0;
-  empty.textContent = rows.length ? 'No notes match these filters.' :
+  empty.textContent = rows.length || manualNotes.length ? 'No notes match these filters.' :
     'Observations appear here as the video is analyzed.';
 }
 
@@ -570,8 +634,8 @@ function addObservation(start, end, result) {
     last.label = label;
     last.end = end;
     last.range = timestamp(last.start) + '–' + timestamp(end);
-    entries.lastElementChild.querySelector('.time').textContent = last.range;
-    entries.lastElementChild.querySelector('.noteText').textContent = last.descriptions.join(' ');
+    cards.get(last).querySelector('.time').textContent = last.range;
+    cards.get(last).querySelector('.noteText').textContent = last.descriptions.join(' ');
   } else {
     const row = {start, end, range, descriptions, samples:18, label, needsManualNote:result.state === 'lift_review', replayAt:result.replayAt, review: 'draft', quietState: quiet ? result.state : null};
     rows.push(row);
@@ -584,6 +648,8 @@ function addObservation(start, end, result) {
 
 function renderRow(row) {
   const item = document.createElement('li');
+  cards.set(row, item);
+  item.dataset.start = row.start;
   item.dataset.quiet = String(Boolean(row.quietState));
   item.dataset.review = row.review;
   const button = (parent, title, action) => {
@@ -601,6 +667,7 @@ function renderRow(row) {
   const note = document.createElement('p');
   note.className = 'noteText';
   note.textContent = row.descriptions.join(' ');
+  if (manualNotes.includes(row)) item.append(' Reviewer-added');
   item.append(note);
   const controls = document.createElement('div');
   controls.className = 'actions';
@@ -627,8 +694,11 @@ function renderRow(row) {
       input.focus();
       button(controls, 'Save edit', () => {
         if (!input.value.trim()) return;
-        row.descriptions = [input.value.trim()];
-        row.edited = true;
+        const text = input.value.trim();
+        if (text === row.descriptions.join(' ')) { row.editing = false; drawButtons(); return; }
+        if (!row.edited) row.originalText = row.descriptions.join(' ');
+        row.edited = row.originalText !== text;
+        row.descriptions = [text];
         row.editing = false;
         note.textContent = row.descriptions[0];
         mark('draft');
@@ -641,7 +711,9 @@ function renderRow(row) {
   }
   drawButtons();
   applyVisibility(item);
-  entries.append(item);
+  const next = entries.lastElementChild && Number(entries.lastElementChild.dataset.start) > row.start
+    ? Array.from(entries.children).find(other => Number(other.dataset.start) > row.start) : null;
+  entries.insertBefore(item, next);
 }
 
 analyze.addEventListener('click', async () => {
@@ -779,15 +851,16 @@ download.addEventListener('click', () => {
     'VIDEO ACTIVITY REVIEW',
     'Source file: ' + name,
     'Source duration: ' + timestamp(player.duration),
-    'Model: ' + model,
+    'Model: ' + (model || 'None recorded'),
     'Claimant label selected by reviewer: ' + (claimant || 'Unspecified'),
     'Clothing cues: ' + (Object.entries(hints).map(([key, value]) => hintLabels[key] + '=' + value.replace(/\s+/g, ' ')).join(', ') || 'None supplied'),
-    'Analysis: ' + (completion || 'In progress') + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
-    'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.',
+    'Analysis: ' + (completion || (run ? 'In progress' : 'Not started')) + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
+    rows.length ? 'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.' : 'Method: Manual review.',
+    reviewSummary(),
     'Reviewer-confirmed observations. Times are relative to the recording.'
   ];
-  const body = rows.filter(row => row.review === 'confirmed')
-    .flatMap(row => ['', '[' + row.range + ']', ...row.descriptions]);
+  const body = [...rows, ...manualNotes].sort((a,b) => a.start - b.start).filter(row => row.review === 'confirmed')
+    .flatMap(row => ['', '[' + row.range + ']' + (manualNotes.includes(row) ? ' Reviewer-added' : ''), ...row.descriptions]);
   saveBlob(new Blob([[...header, ...body, ''].join('\r\n')], {type:'text/plain;charset=utf-8'}),
     name.replace(/\.[^.]+$/, '') + '-activity.txt');
 });
@@ -820,7 +893,7 @@ saveReview.onclick = async () => {
     const snapshot = {version:1, key, duration:player.duration, position:player.currentTime,
       interval:Number(interval.value), claimant:document.querySelector('#claimant').value,
       hints:Object.fromEntries(hintFields.map(k => [k, document.getElementById(k).value])),
-      reference, needsPick, rows, originalNotes, model, completion};
+      reference, needsPick, rows, manualNotes, originalNotes, model, completion};
     saveBlob(new Blob([JSON.stringify(snapshot)], {type:'application/json'}), file.name + '.review.json');
     dirty = false;
   } catch (error) { status.textContent = 'Could not save review. ' + error.message; }
@@ -852,11 +925,19 @@ reviewFile.onchange = async () => {
       row.editing = false;
       end = row.end;
     }
+    const added = data.manualNotes === undefined ? [] : data.manualNotes;
+    if (!Array.isArray(added) || !added.every(row => row && Number.isFinite(row.start) && Number.isFinite(row.end) &&
+        row.start >= 0 && row.start <= row.end && row.end <= data.duration &&
+        ['confirmed','draft','dismissed'].includes(row.review) && Array.isArray(row.descriptions) &&
+        row.descriptions.length === 1 && typeof row.descriptions[0] === 'string' && row.descriptions[0].trim())) {
+      throw Error('Invalid reviewer-added action.');
+    }
     if (dirty && !window.confirm('Replace the current review with this saved copy?')) return;
     reset();
     previousFrame = '';
     portrait.hidden = true;
     rows = data.rows;
+    manualNotes = added.map(({start,end,review,descriptions}) => ({start,end,review,descriptions,range:timestamp(start) + '–' + timestamp(end)}));
     originalNotes = Array.isArray(data.originalNotes) ? data.originalNotes : (rows.length ? null : []);
     reference = data.reference;
     needsPick = Boolean(reference && data.needsPick);
@@ -867,8 +948,8 @@ reviewFile.onchange = async () => {
     for (const k of hintFields) document.getElementById(k).value = data.hints[k];
     hints = Object.fromEntries(Object.entries(data.hints).filter(([k,v]) => hintFields.includes(k) && v));
     model = String(data.model || '');
-    completion = end >= player.duration ? 'Complete' : 'Paused';
-    for (const row of rows) renderRow(row);
+    completion = end >= player.duration ? 'Complete' : end ? 'Paused' : '';
+    for (const row of [...rows, ...manualNotes]) renderRow(row);
     updateEmptyNotes();
     progress.max = Math.ceil(player.duration / segmentLength);
     progress.value = Math.ceil(end / segmentLength);

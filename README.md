@@ -33,7 +33,8 @@ To build the Mac ZIP from source, run `python3 tools/build_mac.py VideoActivityR
    again.
 5. To focus on someone, pause the video before analysis, choose **Select person in current frame**, and click their torso in the still image. If the appearance match becomes unclear, the app pauses. Seek to a clear frame, select again, and resume.
 6. Click a timestamp to replay from two seconds before the note. Use **Confirm**, **Edit**, or **Dismiss**. Confirm an edited note to include it in **Export confirmed notes**.
-7. **Stop** pauses analysis after the last completed segment. **Save review** downloads a local review file containing notes, decisions, settings, playback position, and the reference frame if selected. To resume after closing the app, choose the original recording and **Open saved review**. Save again after making changes.
+7. To record a missed movement, pause at its start and choose **Add missed action**. Seek to the end, choose **Use playback time for end**, describe the visible action, and choose **Add and confirm**. The timeline and text export track notes confirmed as written, confirmed after editing, and added by the reviewer. Reviewer-added actions can overlap an existing note.
+8. **Stop** pauses analysis after the last completed segment. **Save review** downloads a local review file containing notes, decisions, settings, playback position, and the reference frame if selected. To resume after closing the app, choose the original recording and **Open saved review**. Save again after making changes.
 
 ## First run and model updates
 
