@@ -71,8 +71,8 @@ The app estimates an exposure adjustment for the analysis frames. You replay the
 If most samples have too little light, highlight detail, or contrast, the note reads
 **Lighting obscures movement**. Visible frozen frames are marked unchanged.
 
-The report records the claimant label you selected. With clothing cues, the
-app can flag a possible match for that claimant. A selected frame can also guide appearance matching. Without clothing cues or a selection, notes describe general activity.
+Choose **Male claimant** or **Female claimant** before analysis to use that wording in generated action notes and the confirmed report. **Unspecified** keeps the wording neutral. With clothing cues, the
+app can flag a possible match for that claimant. A selected frame can also guide appearance matching. The report label is supplied by the reviewer.
 
 Example of a report entry with clothing cues and **Female claimant** selected.
 
@@ -80,7 +80,7 @@ Example of a report entry with clothing cues and **Female claimant** selected.
 ```text
 [00:00:08–00:00:12]
 Possible clothing match for the female claimant.
-Jogs along a paved path.
+The female claimant jogs along a paved path.
 ```
 
 Similar outfits, obstructions, and camera cuts can make attribution uncertain. The app can

@@ -674,9 +674,21 @@ function filterNotes() {
 showQuiet.onchange = filterNotes;
 document.querySelector('#decision').onchange = filterNotes;
 
+function labelAction(description) {
+  const text = description.replace(/\s+/g, ' ').trim();
+  if (!claimant) return text;
+  const subject = 'The ' + claimant;
+  const actor = /^(?:(?:the|a|an) (?:person|individual|subject|claimant)|he|she)\b/i;
+  if (actor.test(text)) return text.replace(actor, subject);
+  if (/^(?:bends|stands|sits|walks|runs|jogs|lifts|carries|reaches|turns|steps|kneels|squats|climbs|crawls|pushes|pulls|throws|catches|raises|lowers|picks|places|holds|moves|rises|leans|extends|returns|swings|jumps|releases|sets|grips)\b/i.test(text)) {
+    return subject + ' ' + text.charAt(0).toLowerCase() + text.slice(1);
+  }
+  return claimant.charAt(0).toUpperCase() + claimant.slice(1) + ' — ' + text;
+}
+
 function addObservation(start, end, result) {
   const descriptions = result.events.map(event => {
-    const note = event.description.replace(/\s+/g, ' ').trim();
+    const note = labelAction(event.description);
     return event.label === 'Lifting' ? 'Possible lift. Replay to verify. ' + note : note;
   });
   if (result.state === 'lift_review') {
@@ -865,7 +877,7 @@ analyze.addEventListener('click', async () => {
       status.textContent = 'Analyzing segment ' + (index + 1) + ' of ' + total + ' (' + timestamp(start) + '–' + timestamp(end) + ')…';
       const sample = await sampleMovement(sampler, start, end, canvas, signal);
       let result = sample.state ? sample : await call('/analyze', signal, {
-        ...sample, reference, previousFrame, hints,
+        ...sample, reference, previousFrame, hints, claimantSelected:Boolean(claimant),
         previousAction: previousFrame ? rows.at(-1)?.label : '',
         previousNote: previousFrame ? rows.at(-1)?.descriptions.at(-1) : ''
       });
@@ -946,7 +958,7 @@ download.addEventListener('click', () => {
     'Source file: ' + name,
     'Source duration: ' + timestamp(player.duration),
     'Model: ' + (model || 'None recorded'),
-    'Claimant label selected by reviewer: ' + (claimant || 'Unspecified'),
+    'Claimant label selected by reviewer: ' + (document.querySelector('#claimant').value || 'Unspecified'),
     'Clothing cues: ' + (Object.entries(hints).map(([key, value]) => hintLabels[key] + '=' + value.replace(/\s+/g, ' ')).join(', ') || 'None supplied'),
     'Analysis: ' + (completion || (run ? 'In progress' : 'Not started')) + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
     rows.length ? 'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.' : 'Method: Manual review.',
