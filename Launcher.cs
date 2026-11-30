@@ -21,7 +21,7 @@ internal sealed class Launcher : Form
 
     public Launcher()
     {
-        Text = "Video Activity Review";
+        Text = "EdReportsIn";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(470, 155);
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -29,7 +29,7 @@ internal sealed class Launcher : Form
         MinimizeBox = true;
         Font = SystemFonts.MessageBoxFont;
 
-        status = new Label { Left = 22, Top = 20, Width = 426, Height = 56, Text = "Starting Video Activity Review…" };
+        status = new Label { Left = 22, Top = 20, Width = 426, Height = 56, Text = "Starting EdReportsIn…" };
         open = new Button { Left = 22, Top = 88, Width = 152, Height = 33, Text = "Open review window", Enabled = false };
         var exit = new Button { Left = 344, Top = 88, Width = 104, Height = 33, Text = "Exit" };
         Controls.AddRange(new Control[] { status, open, exit });
@@ -66,7 +66,7 @@ internal sealed class Launcher : Form
             try { acquired = unique.WaitOne(0); }
             catch (AbandonedMutexException) { acquired = true; }
             if (!acquired) {
-                MessageBox.Show("Video Activity Review is already running. Use its Open review window button.", "Video Activity Review");
+                MessageBox.Show("EdReportsIn is already running. Use its Open review window button.", "EdReportsIn");
                 return 0;
             }
             try {

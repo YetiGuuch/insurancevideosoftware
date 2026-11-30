@@ -9,7 +9,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 version="$(sw_vers -productVersion)"
 if [[ "${version%%.*}" -lt 14 ]]; then
-  echo "Video Activity Review requires macOS Sonoma 14 or newer." >&2
+  echo "EdReportsIn requires macOS Sonoma 14 or newer." >&2
   exit 1
 fi
 
@@ -25,7 +25,7 @@ esac
 
 app_dir="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 if [[ ! -f "$app_dir/server.mjs" || ! -f "$app_dir/engine.mjs" || ! -f "$app_dir/index.html" ]]; then
-  echo "Extract the entire Video Activity Review ZIP and keep the launcher beside the app files." >&2
+  echo "Extract the entire EdReportsIn ZIP and keep the launcher beside the app files." >&2
   exit 1
 fi
 

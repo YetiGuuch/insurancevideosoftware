@@ -1,4 +1,4 @@
-# Video Activity Review
+# EdReportsIn
 
 Review recorded video for visible activity including sports, exercise, and
 everyday physical tasks. The app creates timestamped draft notes and exports
@@ -6,19 +6,19 @@ them as a plain-text report.
 
 ## Run on Windows
 
-For 64-bit Windows 10 or 11, follow [Build from source](#build-from-source)
+For 64-bit Windows 10 or 11, download [EdReportsIn.exe](./EdReportsIn.exe) or follow [Build from source](#build-from-source)
 to create the executable.
 
 ## Run on Mac
 
-Download [VideoActivityReview-Mac.zip](./VideoActivityReview-Mac.zip) on macOS Sonoma 14 or newer.
-Double-click the ZIP, then double-click **Video Activity Review**. You can drag the app to
+Download [EdReportsIn-Mac.zip](./EdReportsIn-Mac.zip) on macOS Sonoma 14 or newer.
+Double-click the ZIP, then double-click **EdReportsIn**. You can drag the app to
 **Applications** to keep it handy. On first launch the app downloads its runtime and opens
 your browser. Existing installations reuse the downloaded model. Use **Open review** to reopen
 the browser or **Quit** in the launcher after saving your work.
 
 The app is unsigned. If macOS blocks the first launch, see [Apple's instructions for opening a trusted app](https://support.apple.com/guide/mac-help/mh40616/mac).
-To build the Mac ZIP from source, run `python3 tools/build_mac.py VideoActivityReview-Mac.zip`.
+To build the Mac ZIP from source, run `python3 tools/build_mac.py EdReportsIn-Mac.zip`.
 
 ## Analyze a video
 

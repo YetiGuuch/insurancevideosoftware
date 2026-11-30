@@ -9,10 +9,10 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
 dest = parser.parse_args().output
-prefix = 'Video Activity Review.app/Contents/'
+prefix = 'EdReportsIn.app/Contents/'
 manifest = {
     'CFBundleIdentifier': 'io.github.yetiguuch.videoactivityreview',
-    'CFBundleName': 'Video Activity Review',
+    'CFBundleName': 'EdReportsIn',
     'CFBundleExecutable': 'launch',
     'CFBundlePackageType': 'APPL',
     'CFBundleVersion': '1',
@@ -20,7 +20,7 @@ manifest = {
     'LSMinimumSystemVersion': '14.0',
 }
 files = {'Info.plist': plistlib.dumps(manifest), 'MacOS/launch': (root/'mac/launch').read_bytes()}
-for name in ('Start Video Activity Review.command', 'server.mjs', 'engine.mjs', 'index.html'):
+for name in ('Start EdReportsIn.command', 'server.mjs', 'engine.mjs', 'index.html'):
     files['Resources/' + name] = (root/name).read_bytes()
 with zipfile.ZipFile(dest, 'w') as archive:
     for name, content in files.items():

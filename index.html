@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video Activity Review</title>
+<title>EdReportsIn</title>
 <style>
 :root{color-scheme:light;font:16px/1.45 "Inter","Segoe UI",system-ui,sans-serif;color:#172922;background:#f4f5f0;--green:#215941;--edge:#cfd6cd;--muted:#53645b}
 *{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}
@@ -46,7 +46,7 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
 @media(max-width:430px){main{padding:0 10px 20px}header{padding:14px 0}.hints{grid-template-columns:1fr}section{padding:14px}.section-head{gap:6px}}
 </style>
 <main>
-  <header><h1><span class="mark" aria-hidden="true">▶</span>Video Activity Review</h1>      <div class="actions">
+  <header><h1><span class="mark" aria-hidden="true">▶</span>EdReportsIn</h1>      <div class="actions">
         <button id="saveReview" disabled>Save review</button>
         <button id="openReview" disabled>Open saved review</button>
         <input id="reviewFile" type="file" accept=".json" hidden>
@@ -644,10 +644,10 @@ async function call(path, signal, body) {
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error('This tab couldn’t reach the app. Open the Video Activity Review launcher again and select your video in the new tab. Keep the launcher running.');
+    throw new Error('This tab couldn’t reach the app. Open the EdReportsIn launcher again and select your video in the new tab. Keep the launcher running.');
   }
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('Open the review window from the Video Activity Review launcher and try again.');
+    throw new Error('Open the review window from the EdReportsIn launcher and try again.');
   }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'The local app returned an error. Try again.');
@@ -954,7 +954,7 @@ setup.addEventListener('click', async () => {
 download.addEventListener('click', () => {
   const name = source.files[0].name.replace(/[\r\n]/g, ' ');
   const header = [
-    'VIDEO ACTIVITY REVIEW',
+    'EdReportsIn',
     'Source file: ' + name,
     'Source duration: ' + timestamp(player.duration),
     'Model: ' + (model || 'None recorded'),

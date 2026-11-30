@@ -261,7 +261,7 @@ const server = createServer(async (request, response) => {
 server.listen(port, address, async () => {
   origin = 'http://' + address + ':' + server.address().port;
   if (readyFile) await writeFile(readyFile, origin, 'utf8');
-  console.log('Video Activity Review is open at ' + origin);
+  console.log('EdReportsIn is open at ' + origin);
   if (process.platform === 'darwin' && process.env.VIDEO_REVIEW_OPEN_BROWSER === '1') {
     execFile('/usr/bin/open', [origin], error => {
       if (error) console.error('Open this address in your browser: ' + origin);

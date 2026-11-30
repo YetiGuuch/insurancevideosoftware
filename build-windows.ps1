@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$NodeDirectory,
-    [string]$Output = (Join-Path $PSScriptRoot 'VideoActivityReview.exe')
+    [string]$Output = (Join-Path $PSScriptRoot 'EdReportsIn.exe')
 )
 $ErrorActionPreference = 'Stop'
 $nodeDir = (Resolve-Path -LiteralPath $NodeDirectory).Path
