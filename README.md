@@ -57,6 +57,8 @@ computer. No separate Node.js or Ollama installation is needed.
 
 ## Review the results
 
+Action comments use chronological, past-tense surveillance prose. For MP4 and MOV files, date headings prefer the embedded QuickTime camera creation date and its recorded offset. When only the movie creation date exists, the export identifies it as the time basis (an edited clip may have an export date). Each heading retains the elapsed clip range for replay. Clips without a readable embedded date use elapsed time alone.
+
 The app looks for lifting, carrying, pushing, pulling, walking, running,
 jumping, climbing, bending, kneeling, squatting, reaching, exercise, sports,
 cycling, swimming, manual work, and other visible physical activity.
@@ -85,7 +87,7 @@ Example of a report entry with clothing cues and **Female claimant** selected.
 ```text
 [00:00:08–00:00:12]
 Possible clothing match for the female claimant.
-The female claimant jogs along a paved path.
+Video was taken of the female claimant as she jogged along a paved path.
 ```
 
 Similar outfits, obstructions, and camera cuts can make attribution uncertain. The app can

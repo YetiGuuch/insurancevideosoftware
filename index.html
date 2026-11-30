@@ -366,6 +366,74 @@ function timestamp(seconds) {
   return fraction ? clock + '.' + String(fraction).padStart(3, '0') : clock;
 }
 
+// Read box headers by offset so large media payloads never enter memory.
+async function readClipClock(file) {
+  const bytes = async (start, n) => new DataView(await file.slice(start, start+n).arrayBuffer());
+  const tag = view => String.fromCharCode(...new Uint8Array(view.buffer, 4, 4));
+  async function boxes(start, end) {
+    const found = [];
+    while (start + 8 <= end && found.length < 512) {
+      const head = await bytes(start, Math.min(16, end-start));
+      let size = head.getUint32(0), header = 8;
+      if (size === 1) {
+        if (head.byteLength < 16) break;
+        size = Number(head.getBigUint64(8));
+        header = 16;
+      } else if (!size) size = end-start;
+      if (size < header || size > end-start) break;
+      found.push({type:tag(head), id:head.getUint32(4), start:start+header, end:start+size});
+      start += size;
+    }
+    return found;
+  }
+  const movie = (await boxes(0,file.size)).find(b => b.type === 'moov');
+  if (!movie) return null;
+  const children = await boxes(movie.start,movie.end);
+  const metas = children.filter(b => b.type === 'meta');
+  for (const user of children.filter(b => b.type === 'udta')) {
+    metas.push(...(await boxes(user.start,user.end)).filter(b => b.type === 'meta'));
+  }
+  for (const meta of metas) {
+    let parts = await boxes(meta.start,meta.end);
+    if (!parts.some(b => b.type === 'keys')) parts = await boxes(meta.start+4,meta.end);
+    const keys = parts.find(b => b.type === 'keys'), list = parts.find(b => b.type === 'ilst');
+    if (!keys || !list) continue;
+    const names = await boxes(keys.start+8,keys.end);
+    let index = 0;
+    for (const key of names) {
+      index++;
+      if (key.type !== 'mdta' || key.end-key.start > 128 ||
+          await file.slice(key.start,key.end).text() !== 'com.apple.quicktime.creationdate') continue;
+      const item = (await boxes(list.start,list.end)).find(b => b.id === index);
+      if (!item) continue;
+      const data = (await boxes(item.start,item.end)).find(b => b.type === 'data');
+      if (!data || data.end-data.start > 100) continue;
+      const raw = (await file.slice(data.start+8,data.end).text()).trim();
+      const m = raw.match(/^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?)(Z|[+-]\d\d:?\d\d)?$/);
+      if (!m) continue;
+      const wall = Date.parse(m[1].replace(' ','T')+'Z');
+      if (Number.isFinite(wall)) return {wall, zone:m[2] || 'camera time', source:'Camera creation date'};
+    }
+  }
+  const header = children.find(b => b.type === 'mvhd');
+  if (!header || header.end-header.start < 12) return null;
+  const h = await bytes(header.start,12);
+  if (h.getUint8(0)>1) return null;
+  const seconds = h.getUint8(0) ? Number(h.getBigUint64(4)) : h.getUint32(4);
+  const wall = Date.UTC(1904,0,1) + seconds*1000;
+  return seconds && Number.isFinite(new Date(wall).getTime()) ? {wall, zone:'UTC', source:'Movie creation date'} : null;
+}
+let clipClock = null;
+let clockReady = Promise.resolve();
+function datedHeading(row) {
+  if (!clipClock) return row.range;
+  const date = new Date(clipClock.wall + Math.round(row.start*1000));
+  const hour = date.getUTCHours();
+  const pad = n => String(n).padStart(2,'0');
+  return date.toISOString().slice(0,10) + ' ' + (hour%12 || 12) + ':' + pad(date.getUTCMinutes()) + ':' +
+    pad(date.getUTCSeconds()) + (hour<12 ? ' a.m. ' : ' p.m. ') + clipClock.zone + ' | ' + row.range;
+}
+
 function reset() {
   clearReplay();
   selectCard(null);
@@ -402,6 +470,13 @@ source.addEventListener('change', () => {
   clearPick.hidden = true;
   analyze.disabled = true;
   const oldUrl = url;
+  const file = source.files[0];
+  clipClock = null;
+  clockReady = file ? readClipClock(file).catch(() => null).then(clock => {
+    if (source.files[0] !== file) return;
+    clipClock = clock;
+    for (const row of [...rows,...manualNotes]) cards.get(row).querySelector('.time').textContent = datedHeading(row);
+  }) : Promise.resolve();
   url = source.files[0] ? URL.createObjectURL(source.files[0]) : undefined;
   document.querySelector('.upload').hidden = Boolean(url);
   document.querySelector('#replaceFile').hidden = !url;
@@ -695,14 +770,17 @@ document.querySelector('#decision').onchange = filterNotes;
 
 function labelAction(description) {
   const text = description.replace(/\s+/g, ' ').trim();
-  if (!claimant) return text;
-  const subject = 'The ' + claimant;
-  const actor = /^(?:(?:the|a|an) (?:person|individual|subject|claimant)|he|she)\b/i;
-  if (actor.test(text)) return text.replace(actor, subject);
-  if (/^(?:bends|stands|sits|walks|runs|jogs|lifts|carries|reaches|turns|steps|kneels|squats|climbs|crawls|pushes|pulls|throws|catches|raises|lowers|picks|places|holds|moves|rises|leans|extends|returns|swings|jumps|releases|sets|grips)\b/i.test(text)) {
-    return subject + ' ' + text.charAt(0).toLowerCase() + text.slice(1);
+  const subject = claimant || 'an unidentified person';
+  const pronoun = claimant === 'male claimant' ? 'he' : claimant === 'female claimant' ? 'she' : 'they';
+  const lead = 'Video was taken of ' + (claimant ? 'the ' : '') + subject;
+  const actor = /^(?:(?:the|a|an) (?:person|individual|subject|claimant)|he|she|they)\s+/i;
+  const action = text.replace(actor,'');
+  const past = {walks:'walked',jogs:'jogged',runs:'ran',bends:'bent',carries:'carried',stands:'stood',reaches:'reached',lifts:'lifted',moves:'moved',is:'was',has:'had'};
+  const clause = action.replace(/^\w+/, word => past[word.toLowerCase()] || word.charAt(0).toLowerCase()+word.slice(1));
+  if (actor.test(text) || /^(?:\w+ed|bent|stood|ran|rose|went|sat|put|took|held|swam)\b/i.test(clause)) {
+    return lead + ' as ' + pronoun + ' ' + (pronoun === 'they' ? clause.replace(/^was\b/,'were') : clause);
   }
-  return claimant.charAt(0).toUpperCase() + claimant.slice(1) + ' â€” ' + text;
+  return text;
 }
 
 function addObservation(start, end, result) {
@@ -733,14 +811,15 @@ function addObservation(start, end, result) {
   if (originalNotes) originalNotes.push({start,end,state:result.state,text:descriptions.join(' ')});
   const label = result.events[0]?.label || '';
   const last = rows.at(-1);
-  const sameNote = last?.descriptions.at(-1) === descriptions.at(-1);
+  const sameNote = (last?.lastPhase || last?.descriptions.at(-1)) === descriptions.at(-1);
   if (label && last?.label && last.end === start && result.continuous === true &&
       ((last.label === label && sameNote) || result.nextPhase === true) && last.review === 'draft' && !last.edited && !last.editing) {
-    if (!sameNote) last.descriptions.push(descriptions.at(-1));
+    if (!sameNote) last.descriptions.push(descriptions.at(-1).replace(/^Video was taken of (?:the (?:male|female) claimant|an unidentified person) as (he|she|they) /, (_, who) => who.charAt(0).toUpperCase()+who.slice(1)+' '));
+    last.lastPhase = descriptions.at(-1);
     last.label = label;
     last.end = end;
     last.range = timestamp(last.start) + 'â€“' + timestamp(end);
-    cards.get(last).querySelector('.time').textContent = last.range;
+    cards.get(last).querySelector('.time').textContent = datedHeading(last);
     cards.get(last).querySelector('.noteText').textContent = last.descriptions.join(' ');
   } else {
     const row = {start, end, range, descriptions, samples:18, label, needsManualNote:result.state === 'lift_review', replayAt:result.replayAt, review: 'draft', quietState: quiet ? result.state : null};
@@ -766,7 +845,7 @@ function renderRow(row) {
     parent.append(element);
     return element;
   };
-  const jump = button(item, row.range, () => playNote(row, item, false));
+  const jump = button(item, datedHeading(row), () => playNote(row, item, false));
   jump.className = 'time';
   button(item, 'Replay segment', () => playNote(row, item, true));
   item.addEventListener('focusin', () => selectCard(item));
@@ -966,27 +1045,31 @@ setup.addEventListener('click', async () => {
 
 download.onclick = () => exportReport(false);
 exportDraft.onclick = () => exportReport(true);
-function exportReport(draft) {
+async function exportReport(draft) {
+  const file = source.files[0];
+  await clockReady;
+  if (!file || source.files[0] !== file) return;
   const name = source.files[0].name.replace(/[\r\n]/g, ' ');
   const header = [
     'EdReportsIn',
     'Source file: ' + name,
     'Source duration: ' + timestamp(player.duration),
+    'Time basis: ' + (clipClock ? clipClock.source + ' plus elapsed clip time (' + clipClock.zone + ')' : 'Elapsed clip time'),
     'Model: ' + (model || 'None recorded'),
     'Claimant label selected by reviewer: ' + (document.querySelector('#claimant').value || 'Unspecified'),
     'Clothing cues: ' + (Object.entries(hints).map(([key, value]) => hintLabels[key] + '=' + value.replace(/\s+/g, ' ')).join(', ') || 'None supplied'),
     'Analysis: ' + (completion || (run ? 'In progress' : 'Not started')) + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
-    rows.length ? 'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.' : 'Method: Manual review.',
+    rows.length ? 'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Clip ranges are relative to playback.' : 'Method: Manual review.',
     reviewSummary(),
-    draft ? 'DRAFT — includes unverified observations.' : 'Reviewer-confirmed observations. Times are relative to the recording.'
+    draft ? 'DRAFT — includes unverified observations.' : 'Reviewer-confirmed observations. Clip ranges are relative to the recording.'
   ];
   const ordered = [...rows, ...manualNotes].sort((a,b) => a.start - b.start);
   const body = ordered.filter(row => draft ? isDraftObservation(row) : row.review === 'confirmed')
-    .flatMap(row => ['', '[' + row.range + ']' + (manualNotes.includes(row) ? ' Reviewer-added' : ''), ...row.descriptions]);
+    .flatMap(row => ['', '[' + datedHeading(row) + ']' + (manualNotes.includes(row) ? ' Reviewer-added' : ''), ...row.descriptions]);
   if (draft) {
     if (!body.length) body.push('', 'No activity observations available.');
     const gaps = rows.filter(row => !row.quietState && row.review !== 'dismissed' && !isDraftObservation(row));
-    if (gaps.length) body.push('', 'Segments without a clear activity observation', ...gaps.map(row => row.range));
+    if (gaps.length) body.push('', 'Segments without a clear activity observation', ...gaps.map(datedHeading));
   }
   saveBlob(new Blob([[...header, ...body, ''].join('\r\n')], {type:'text/plain;charset=utf-8'}),
     name.replace(/\.[^.]+$/, '') + (draft ? '-activity-draft.txt' : '-activity.txt'));
