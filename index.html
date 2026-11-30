@@ -56,9 +56,16 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
   <div class="layout">
     <section aria-labelledby="source-title">
       <div class="section-head"><h2 id="source-title">Footage</h2><button id="replaceFile" hidden>Change recording</button></div>
+      <fieldset id="drivePanel"><legend>SD cards and external drives</legend>
+        <div class="actions"><span id="driveChoices"></span><button type="button" id="findDrives">Refresh drives</button></div>
+        <span class="muted" id="driveStatus" role="status"></span>
+      </fieldset>
+      <div id="archiveTools" hidden><label>Recording in ZIP <select id="archiveEntries"></select></label>
+        <button type="button" id="openEntry">Open recording</button></div>
       <div class="stage">
-        <input type="file" accept="video/*,.mkv,.avi" id="source" aria-label="Choose a recording">
+        <input type="file" id="source" aria-label="Choose a recording">
         <label class="upload" for="source"><span aria-hidden="true" class="symbol">↑</span><strong>Choose a recording</strong><small>Open a video from your device</small></label>
+        <div class="upload" id="importNotice" role="status" hidden><strong></strong><small></small></div>
         <video id="player" controls preload="metadata" hidden></video>
         <canvas id="portrait" hidden aria-label="Select the person's torso in this frame"></canvas>
       </div>
@@ -119,6 +126,7 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
     </section>
   </div>
 </main>
+<script src="/zip-reader.js"></script>
 <script>
 const source = document.querySelector('#source');
 const clothing = document.querySelector('#clothing');
@@ -165,6 +173,58 @@ let previousFrame = '';
 let dirty = false;
 let needsPick = false;
 
+const drivePanel = document.querySelector('#drivePanel');
+const driveChoices = document.querySelector('#driveChoices');
+const driveStatus = document.querySelector('#driveStatus');
+const findDrives = document.querySelector('#findDrives');
+let pickingDrive;
+async function refreshDrives() {
+  findDrives.disabled = true;
+  driveStatus.textContent = 'Looking for connected drives...';
+  driveChoices.replaceChildren();
+  try {
+    const drives = await call('/drives');
+    for (const {id,name} of drives) {
+      const button = document.createElement('button');
+      button.textContent = 'Open ' + name;
+      button.onclick = () => chooseFromDrive(id);
+      driveChoices.append(button);
+    }
+    driveStatus.textContent = drives.length ? '' : 'No external drive found. Insert a card and refresh, or choose a recording below.';
+  } catch {
+    driveStatus.textContent = 'Drive list unavailable. Choose a recording below or refresh.';
+  } finally { findDrives.disabled = false; }
+}
+async function chooseFromDrive(id) {
+  if (pickingDrive || run || conversion || setupInProgress) return;
+  if (dirty && !window.confirm('Choose another recording and leave this unsaved review?')) return;
+  const job = pickingDrive = new AbortController();
+  drivePanel.disabled = true;
+  syncControls();
+  driveStatus.textContent = 'Choose a recording in the drive window.';
+  try {
+    const result = await fetch('/drive-picker/'+id,{method:'POST',signal:job.signal});
+    if (result.status === 204) { driveStatus.textContent = ''; return; }
+    if (!result.ok) throw Error((await result.json()).error);
+    const name = decodeURIComponent(result.headers.get('X-Recording-Name'));
+    driveStatus.textContent = 'Opening ' + name + '... Keep the drive connected.';
+    const blob = await result.blob();
+    if (job.signal.aborted) return;
+    const type = /\.mp4$/i.test(name) ? 'video/mp4' : /\.mov$/i.test(name) ? 'video/quicktime' : '';
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob],name,{type}));
+    source.files = transfer.files;
+    driveStatus.textContent = '';
+    source.dispatchEvent(new Event('change'));
+  } catch (error) {
+    if (!job.signal.aborted) driveStatus.textContent = 'Could not open the recording. Check drive access or choose a recording below. ' + error.message;
+  } finally {
+    if (pickingDrive === job) pickingDrive = undefined;
+    syncControls();
+  }
+}
+findDrives.onclick = refreshDrives;
+
 const reviewTools = document.querySelector('#reviewTools');
 const exportDraft = document.querySelector('#exportDraft');
 reviewTools.ontoggle = () => {
@@ -175,13 +235,20 @@ function isDraftObservation(row) {
   return row.review !== 'dismissed' && (manualNotes.includes(row) || row.edited || (row.label && !row.needsManualNote));
 }
 let conversion;
+const importNotice = document.querySelector('#importNotice');
+function showImport(file, message) {
+  importNotice.querySelector('strong').textContent = file.name;
+  importNotice.querySelector('small').textContent = message;
+  importNotice.hidden = false;
+}
 const aviTools = document.querySelector('#aviTools');
 const convertButton = document.querySelector('#convertAvi');
 const cancelAvi = document.querySelector('#cancelAvi');
 const saveMp4 = document.querySelector('#saveMp4');
 function syncControls() {
   const loaded = Boolean(url && player.videoWidth && !player.error);
-  const busy = Boolean(run || setupInProgress || conversion);
+  const busy = Boolean(run || setupInProgress || conversion || pickingDrive);
+  drivePanel.disabled = busy;
   convertButton.disabled = busy || rows.length > 0 || manualNotes.length > 0;
   const complete = rows.length && rows.at(-1).end >= player.duration;
   analyze.disabled = !loaded || busy || complete || needsPick;
@@ -466,7 +533,56 @@ document.querySelector('#replaceFile').onclick = () => source.click();
 source.addEventListener('click', event => {
   if (dirty && !window.confirm('Choose another recording and leave this unsaved review?')) event.preventDefault();
 });
+const archiveTools = document.querySelector('#archiveTools');
+const archiveEntries = document.querySelector('#archiveEntries');
+const openEntry = document.querySelector('#openEntry');
+let zipJob;
+async function openArchive(file, job) {
+  const reader = new zip.ZipReader(new zip.BlobReader(file));
+  const close = () => reader.close().catch(() => {});
+  job.signal.addEventListener('abort',close,{once:true});
+  try {
+    const entries = (await reader.getEntries({signal:job.signal})).filter(entry =>
+      !entry.directory && !entry.filename.split('/').some(part => part.startsWith('.') || part === '__MACOSX') &&
+      /\.(avi|mp4|mov|m4v|mts|m2ts|mkv|webm|mpg|mpeg|wmv|3gp|mxf)$/i.test(entry.filename));
+    job.signal.throwIfAborted();
+    if (!entries.length) throw Error('No video recordings found in this ZIP.');
+    async function extract(entry) {
+      openEntry.disabled = true;
+      showImport(file, 'Unpacking ' + entry.filename + '...');
+      try {
+        if (entry.encrypted) throw Error('This recording is password-protected. Unlock the ZIP and choose the video.');
+        const blob = await entry.getData(new zip.BlobWriter(),{signal:job.signal,checkSignature:true});
+        job.signal.throwIfAborted();
+        const name = entry.filename.split('/').pop();
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob],name,{type:/\.mp4$/i.test(name)?'video/mp4':/\.mov$/i.test(name)?'video/quicktime':''}));
+        source.files = transfer.files;
+        source.dispatchEvent(new Event('change'));
+      } catch (error) {
+        if (!job.signal.aborted) showImport(file, error.message || 'Could not unpack this recording.');
+      } finally { if (!job.signal.aborted) openEntry.disabled = false; }
+    }
+    if (entries.length === 1) await extract(entries[0]);
+    else {
+      archiveEntries.replaceChildren(...entries.map((entry,i) => new Option(entry.filename,String(i))));
+      archiveTools.hidden = false;
+      openEntry.disabled = false;
+      openEntry.onclick = () => extract(entries[archiveEntries.selectedIndex]);
+      showImport(file, 'Choose a recording from this archive.');
+    }
+  } catch (error) {
+    if (!job.signal.aborted) showImport(file, 'Could not open ZIP. ' + error.message);
+  }
+}
 source.addEventListener('change', () => {
+  zipJob?.abort();
+  archiveTools.hidden = true;
+  openEntry.onclick = null;
+  pickingDrive?.abort();
+  pickingDrive = undefined;
+  driveStatus.textContent = '';
+  importNotice.hidden = true;
   conversion?.abort();
   conversion = undefined;
   aviTools.hidden = !/\.avi$/i.test(source.files[0]?.name || '');
@@ -490,6 +606,23 @@ source.addEventListener('change', () => {
   const oldUrl = url;
   const file = source.files[0];
   clipClock = null;
+  if (file && /\.zip$/i.test(file.name)) {
+    url = undefined;
+    clockReady = Promise.resolve();
+    player.removeAttribute('src');
+    player.load();
+    player.hidden = true;
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    document.querySelector('.upload').hidden = true;
+    document.querySelector('#replaceFile').hidden = false;
+    document.querySelector('#filename').textContent = file.name;
+    status.textContent = 'Opening local ZIP archive.';
+    showImport(file, 'Looking for recordings...');
+    zipJob = new AbortController();
+    openArchive(file,zipJob);
+    syncControls();
+    return;
+  }
   clockReady = file ? readClipClock(file).catch(() => null).then(clock => {
     if (source.files[0] !== file) return;
     clipClock = clock;
@@ -500,12 +633,13 @@ source.addEventListener('change', () => {
   document.querySelector('#replaceFile').hidden = !url;
   source.tabIndex = url ? -1 : 0;
   document.querySelector('#filename').textContent = source.files[0]?.name || '';
-  player.hidden = !url;
-  if (url) player.src = url;
+  player.hidden = !url || !aviTools.hidden;
+  if (url && aviTools.hidden) player.src = url;
   else player.removeAttribute('src');
   player.load();
   if (oldUrl) URL.revokeObjectURL(oldUrl);
   status.textContent = url ? 'Loading video…' : 'Choose a recording to begin.';
+  if (file && !aviTools.hidden) convertButton.click();
 });
 
 convertButton.onclick = async () => {
@@ -513,6 +647,7 @@ convertButton.onclick = async () => {
   if (!file || conversion || run) return;
   const job = conversion = new AbortController();
   cancelAvi.hidden = false;
+  showImport(file, 'Preparing the video for playback. Keep the card connected.');
   player.pause();
   syncControls();
   status.textContent = 'Converting locally to H.264 MP4. First use downloads the converter.';
@@ -527,12 +662,18 @@ convertButton.onclick = async () => {
     saveMp4.download = file.name.replace(/\.avi$/i, '') + '-H264.mp4';
     saveMp4.hidden = false;
     convertButton.hidden = true;
+    player.hidden = false;
     player.src = url;
     player.load();
     URL.revokeObjectURL(oldUrl);
     status.textContent = 'Opening the converted MP4...';
   } catch (error) {
-    if (job === conversion) status.textContent = job.signal.aborted ? 'Conversion canceled.' : error.message;
+    if (job === conversion) {
+      const reason = job.signal.aborted ? 'Conversion canceled.' :
+        error instanceof TypeError ? 'Could not read the file or reach the launcher. Keep the launcher open. If using an SD card, copy the AVI to Downloads and try that copy.' : error.message;
+      status.textContent = reason;
+      showImport(file, reason + ' Select Convert AVI to MP4 to retry.');
+    }
   } finally {
     if (job === conversion) {
       conversion = undefined;
@@ -544,6 +685,7 @@ convertButton.onclick = async () => {
 cancelAvi.onclick = () => conversion?.abort();
 
 player.addEventListener('loadedmetadata', () => {
+  importNotice.hidden = true;
   const playable = Number.isFinite(player.duration) && player.duration > 0 && player.videoWidth > 0;
   syncControls();
   if (!playable) analyze.disabled = true;
@@ -553,6 +695,8 @@ player.addEventListener('loadedmetadata', () => {
 
 player.addEventListener('error', () => {
   analyze.disabled = true;
+  if (!aviTools.hidden && saveMp4.hidden) return;
+  importNotice.hidden = true;
   if (!conversion) status.textContent = !aviTools.hidden && saveMp4.hidden
     ? 'Choose Convert AVI to MP4 to open this recording.'
     : 'The browser could not play this recording. Try an H.264 MP4.';
@@ -1225,5 +1369,6 @@ reviewFile.onchange = async () => {
     syncControls();
   } catch (error) { status.textContent = 'Could not open review. ' + error.message; }
 };
+refreshDrives();
 </script>
 </html>

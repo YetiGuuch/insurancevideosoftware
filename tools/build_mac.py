@@ -20,7 +20,7 @@ manifest = {
     'LSMinimumSystemVersion': '14.0',
 }
 files = {'Info.plist': plistlib.dumps(manifest), 'MacOS/launch': (root/'mac/launch').read_bytes()}
-for name in ('Start EdReportsIn.command', 'server.mjs', 'engine.mjs', 'converter.mjs', 'index.html'):
+for name in ('Start EdReportsIn.command', 'server.mjs', 'engine.mjs', 'converter.mjs', 'drives.mjs', 'zip-reader.js', 'index.html'):
     files['Resources/' + name] = (root/name).read_bytes()
 with zipfile.ZipFile(dest, 'w') as archive:
     for name, content in files.items():

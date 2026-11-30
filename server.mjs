@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {readFile, writeFile} from 'node:fs/promises';
 import {beginSetup, engineUrl, model, readiness, setupStatus, stopEngine} from './engine.mjs';
 
+import {mountedDrives, pickFromDrive} from './drives.mjs';
 import {convertAvi} from './converter.mjs';
 
 const address = '127.0.0.1';
@@ -10,6 +11,7 @@ const port = Number(process.env.VIDEO_REVIEW_PORT ?? 8765);
 const readyFile = process.env.VIDEO_REVIEW_READY_FILE;
 let origin;
 const html = await readFile(new URL('./index.html', import.meta.url));
+const zipReader = await readFile(new URL('./zip-reader.js', import.meta.url));
 const labels = [
   'Lifting', 'Carrying', 'Pushing or pulling', 'Walking', 'Running', 'Jumping',
   'Climbing', 'Bending', 'Kneeling or squatting', 'Reaching', 'Exercise',
@@ -84,11 +86,16 @@ function json(response, status, value) {
 
 const server = createServer(async (request, response) => {
   if ('http://' + request.headers.host !== origin) return json(response, 403, {error: 'Invalid host.'});
+  if (request.method === 'GET' && request.url === '/zip-reader.js') {
+    response.writeHead(200, {'Content-Type':'text/javascript', 'X-Content-Type-Options':'nosniff'});
+    return response.end(zipReader);
+  }
   if (request.method === 'GET' && request.url === '/') {
     response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
     return response.end(html);
   }
-  if (request.method !== 'POST' || !['/ready', '/setup', '/setup-status', '/analyze', '/convert-avi'].includes(request.url)) {
+  const drivePick = /^\/drive-picker\/([a-f0-9]{64})$/.exec(request.url);
+  if (request.method !== 'POST' || !drivePick && !['/drives','/ready', '/setup', '/setup-status', '/analyze', '/convert-avi'].includes(request.url)) {
     return json(response, 404, {error: 'Page not found.'});
   }
   if (request.headers.origin !== origin) return json(response, 403, {error: 'Open the app at ' + origin + '.'});
@@ -96,8 +103,10 @@ const server = createServer(async (request, response) => {
   const controller = new AbortController();
   response.on('close', () => controller.abort());
   const {signal} = controller;
-  const timeout = request.url === '/convert-avi' ? undefined : setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 300000);
+  const timeout = drivePick || request.url === '/convert-avi' ? undefined : setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 300000);
   try {
+    if (request.url === '/drives') return json(response, 200, (await mountedDrives()).map(({id,name}) => ({id,name})));
+    if (drivePick) { await pickFromDrive(drivePick[1],response,signal); return; }
     if (request.url === '/convert-avi') {
       await convertAvi(request, response, signal);
       return;
