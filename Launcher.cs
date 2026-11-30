@@ -119,7 +119,7 @@ internal sealed class Launcher : Form
     {
         session = Path.Combine(data, "session-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(session);
-        foreach (var asset in new[] { "index.html", "server.mjs", "engine.mjs", "NODE-LICENSE.txt" }) {
+        foreach (var asset in new[] { "index.html", "server.mjs", "engine.mjs", "converter.mjs", "NODE-LICENSE.txt" }) {
             Extract(asset, Path.Combine(session, asset), false);
         }
         var node = Path.Combine(session, "node.exe");

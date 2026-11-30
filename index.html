@@ -63,6 +63,11 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
         <canvas id="portrait" hidden aria-label="Select the person's torso in this frame"></canvas>
       </div>
       <div class="toolbar"><span class="filename" id="filename"></span><div class="actions"><button id="pick" disabled>Select person</button><button id="clearPick" hidden>Clear selection</button></div></div>
+      <div class="actions" id="aviTools" hidden>
+        <button id="convertAvi">Convert AVI to MP4</button>
+        <button id="cancelAvi" hidden>Cancel conversion</button>
+        <a id="saveMp4" hidden>Save MP4 copy</a>
+      </div>
       <p id="pickStatus" class="muted"></p>
       <details><summary>Claimant and analysis settings</summary>      <fieldset id="clothing">
         <legend>Claimant details</legend>
@@ -169,9 +174,15 @@ reviewTools.ontoggle = () => {
 function isDraftObservation(row) {
   return row.review !== 'dismissed' && (manualNotes.includes(row) || row.edited || (row.label && !row.needsManualNote));
 }
+let conversion;
+const aviTools = document.querySelector('#aviTools');
+const convertButton = document.querySelector('#convertAvi');
+const cancelAvi = document.querySelector('#cancelAvi');
+const saveMp4 = document.querySelector('#saveMp4');
 function syncControls() {
   const loaded = Boolean(url && player.videoWidth && !player.error);
-  const busy = Boolean(run || setupInProgress);
+  const busy = Boolean(run || setupInProgress || conversion);
+  convertButton.disabled = busy || rows.length > 0 || manualNotes.length > 0;
   const complete = rows.length && rows.at(-1).end >= player.duration;
   analyze.disabled = !loaded || busy || complete || needsPick;
   analyze.textContent = rows.length && !complete ? 'Resume analysis' : 'Analyze video';
@@ -456,6 +467,13 @@ source.addEventListener('click', event => {
   if (dirty && !window.confirm('Choose another recording and leave this unsaved review?')) event.preventDefault();
 });
 source.addEventListener('change', () => {
+  conversion?.abort();
+  conversion = undefined;
+  aviTools.hidden = !/\.avi$/i.test(source.files[0]?.name || '');
+  saveMp4.hidden = cancelAvi.hidden = true;
+  saveMp4.removeAttribute('href');
+  convertButton.hidden = false;
+  convertButton.disabled = false;
   reset();
   document.querySelector('#decision').value = '';
   document.querySelector('#tally').textContent = 'Select a timestamp to replay with a two-second lead-in.';
@@ -490,6 +508,41 @@ source.addEventListener('change', () => {
   status.textContent = url ? 'Loading video…' : 'Choose a recording to begin.';
 });
 
+convertButton.onclick = async () => {
+  const file = source.files[0];
+  if (!file || conversion || run) return;
+  const job = conversion = new AbortController();
+  cancelAvi.hidden = false;
+  player.pause();
+  syncControls();
+  status.textContent = 'Converting locally to H.264 MP4. First use downloads the converter.';
+  try {
+    const result = await fetch('/convert-avi', {method:'POST', body:file, signal:job.signal});
+    if (!result.ok) throw Error((await result.json()).error || 'Conversion failed.');
+    const copy = await result.blob();
+    if (job !== conversion) return;
+    const oldUrl = url;
+    url = URL.createObjectURL(copy);
+    saveMp4.href = url;
+    saveMp4.download = file.name.replace(/\.avi$/i, '') + '-H264.mp4';
+    saveMp4.hidden = false;
+    convertButton.hidden = true;
+    player.src = url;
+    player.load();
+    URL.revokeObjectURL(oldUrl);
+    status.textContent = 'Opening the converted MP4...';
+  } catch (error) {
+    if (job === conversion) status.textContent = job.signal.aborted ? 'Conversion canceled.' : error.message;
+  } finally {
+    if (job === conversion) {
+      conversion = undefined;
+      cancelAvi.hidden = true;
+      syncControls();
+    }
+  }
+};
+cancelAvi.onclick = () => conversion?.abort();
+
 player.addEventListener('loadedmetadata', () => {
   const playable = Number.isFinite(player.duration) && player.duration > 0 && player.videoWidth > 0;
   syncControls();
@@ -500,7 +553,9 @@ player.addEventListener('loadedmetadata', () => {
 
 player.addEventListener('error', () => {
   analyze.disabled = true;
-  status.textContent = 'The browser could not play this recording. Try an H.264 MP4.';
+  if (!conversion) status.textContent = !aviTools.hidden && saveMp4.hidden
+    ? 'Choose Convert AVI to MP4 to open this recording.'
+    : 'The browser could not play this recording. Try an H.264 MP4.';
 });
 
 function seek(video, time, signal) {

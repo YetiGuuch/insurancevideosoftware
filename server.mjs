@@ -3,6 +3,8 @@ import {execFile} from 'node:child_process';
 import {readFile, writeFile} from 'node:fs/promises';
 import {beginSetup, engineUrl, model, readiness, setupStatus, stopEngine} from './engine.mjs';
 
+import {convertAvi} from './converter.mjs';
+
 const address = '127.0.0.1';
 const port = Number(process.env.VIDEO_REVIEW_PORT ?? 8765);
 const readyFile = process.env.VIDEO_REVIEW_READY_FILE;
@@ -86,7 +88,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
     return response.end(html);
   }
-  if (request.method !== 'POST' || !['/ready', '/setup', '/setup-status', '/analyze'].includes(request.url)) {
+  if (request.method !== 'POST' || !['/ready', '/setup', '/setup-status', '/analyze', '/convert-avi'].includes(request.url)) {
     return json(response, 404, {error: 'Page not found.'});
   }
   if (request.headers.origin !== origin) return json(response, 403, {error: 'Open the app at ' + origin + '.'});
@@ -94,8 +96,12 @@ const server = createServer(async (request, response) => {
   const controller = new AbortController();
   response.on('close', () => controller.abort());
   const {signal} = controller;
-  const timeout = setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 300000);
+  const timeout = request.url === '/convert-avi' ? undefined : setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 300000);
   try {
+    if (request.url === '/convert-avi') {
+      await convertAvi(request, response, signal);
+      return;
+    }
     if (request.url === '/setup') return json(response, 200, beginSetup());
     if (request.url === '/setup-status') return json(response, 200, setupStatus());
     if (request.url === '/ready') return json(response, 200, await readiness(signal));
@@ -262,8 +268,9 @@ const server = createServer(async (request, response) => {
     }
     return json(response, 200, note);
   } catch (error) {
-    if (response.destroyed) return;
+    if (response.destroyed || response.headersSent) return;
     const message = error.name === 'TimeoutError' ? 'The local engine timed out on this segment.' :
+      request.url === '/convert-avi' && error.message === 'fetch failed' ? 'Could not download the converter. Connect to the internet and retry.' :
       error.message === 'fetch failed' ? 'Could not reach the local analysis engine.' :
       error instanceof SyntaxError ? 'The vision model returned an unreadable response.' : error.message;
     json(response, 502, {error: message});

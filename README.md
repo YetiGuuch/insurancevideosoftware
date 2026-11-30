@@ -29,7 +29,7 @@ To build the Mac ZIP from source, run `python3 tools/build_mac.py EdReportsIn-Ma
 
 1. Start the Windows executable or Mac launcher. The review interface opens
    in your browser. You can minimize the launcher window while it runs.
-2. Choose a local recording. Use an H.264 MP4 if your browser can't play the
+2. Choose a local recording. For an AVI, select **Convert AVI to MP4** before starting the review. First use downloads FFmpeg. Conversion runs on your computer and opens the H.264 copy automatically. Choose **Save MP4 copy** to keep it. The source AVI stays intact. To reopen a saved review made this way, select the original AVI and convert it again. Use an H.264 MP4 if your browser can't play the
    original file.
 3. Open **Claimant details**. Choose **Male claimant**, **Female claimant**,
    or **Unspecified**, and enter any clothing details you know.

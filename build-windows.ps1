@@ -23,7 +23,7 @@ try {
         "/out:$([IO.Path]::GetFullPath($Output))", "/resource:$compressedPath,node.exe.gz",
         "/resource:$license,NODE-LICENSE.txt"
     )
-    foreach ($asset in 'index.html','server.mjs','engine.mjs') {
+    foreach ($asset in 'index.html','server.mjs','engine.mjs','converter.mjs') {
         $arguments += "/resource:$(Join-Path $PSScriptRoot $asset),$asset"
     }
     & $compiler @arguments (Join-Path $PSScriptRoot 'Launcher.cs')
