@@ -44,6 +44,7 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
 #entries [data-review=confirmed] .time{background:#d6ebc8}#entries [data-review=dismissed] .noteText{color:var(--muted)}
 @media(max-width:800px){.layout{grid-template-columns:1fr}header{margin-bottom:14px}.stage video,.stage canvas{max-height:55vh}#entries{max-height:none;overflow:visible}}
 @media(max-width:430px){main{padding:0 10px 20px}header{padding:14px 0}.hints{grid-template-columns:1fr}section{padding:14px}.section-head{gap:6px}}
+#entries:not(.reviewing) li .actions{display:none}
 </style>
 <main>
   <header><h1><span class="mark" aria-hidden="true">â–¶</span>EdReportsIn</h1>      <div class="actions">
@@ -91,8 +92,11 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
       <progress id="progress" value="0" max="1" aria-label="Analysis progress" hidden></progress>
     </section>
     <section aria-labelledby="notes-title">
-      <div class="section-head"><h2 id="notes-title">Review notes</h2><button id="download" disabled>Export confirmed</button></div>
+      <div class="section-head"><h2 id="notes-title">Activity draft</h2><button class="primary" id="exportDraft" disabled>Export draft</button></div>
       <p class="muted" id="tally">Select a timestamp to replay with a two-second lead-in.</p>
+      <details id="reviewTools"><summary>Review tools</summary>
+      <p class="muted" id="reviewCounts"></p>
+      <button id="download" disabled>Export confirmed</button>
       <p class="muted" id="shortcutHint">During playback, press <kbd>I</kbd> to mark an action start and <kbd>O</kbd> to mark its end. Press <kbd>C</kbd> to confirm the selected draft and advance.</p>
       <span role="status" id="reviewMessage"></span>
       <button id="addAction" disabled>Add missed action</button>
@@ -104,7 +108,7 @@ progress{width:100%;height:7px;accent-color:var(--green)}#empty{padding:32px 10p
         <div class="actions"><button class="primary">Add and confirm</button><button type="button" id="cancelAction">Cancel</button></div>
       </fieldset></form>
       <div class="filters"><select id="decision" aria-label="Filter notes by decision"><option value="">All decisions</option><option value="draft">Needs review</option><option value="confirmed">Confirmed</option><option value="dismissed">Dismissed</option></select>
-      <label><input type="checkbox" id="showQuiet"> Include quiet segments</label></div>
+      <label><input type="checkbox" id="showQuiet"> Include quiet segments</label></div></details>
       <p id="empty" class="muted">Activity notes appear here during analysis.</p>
       <ol id="entries"></ol>
     </section>
@@ -156,6 +160,15 @@ let previousFrame = '';
 let dirty = false;
 let needsPick = false;
 
+const reviewTools = document.querySelector('#reviewTools');
+const exportDraft = document.querySelector('#exportDraft');
+reviewTools.ontoggle = () => {
+  entries.classList.toggle('reviewing', reviewTools.open);
+  filterNotes();
+};
+function isDraftObservation(row) {
+  return row.review !== 'dismissed' && (manualNotes.includes(row) || row.edited || (row.label && !row.needsManualNote));
+}
 function syncControls() {
   const loaded = Boolean(url && player.videoWidth && !player.error);
   const busy = Boolean(run || setupInProgress);
@@ -173,9 +186,14 @@ function syncControls() {
   analyze.disabled ||= !form.hidden;
   const all = [...rows, ...manualNotes];
   const confirmed = all.filter(row => row.review === 'confirmed').length;
-  const pending = all.filter(row => row.review === 'draft').length;
+  const observations = all.filter(isDraftObservation).length;
+  const unresolved = rows.filter(row => !row.quietState && row.review !== 'dismissed' && !isDraftObservation(row)).length;
+  exportDraft.disabled = !all.some(row => row.review !== 'dismissed');
   download.disabled = !confirmed;
-  document.querySelector('#tally').textContent = all.length ? pending + ' needing review Â· ' + reviewSummary() : 'Select a timestamp to replay with a two-second lead-in.';
+  document.querySelector('#reviewCounts').textContent = all.length ? reviewSummary() : '';
+  document.querySelector('#tally').textContent = all.length
+    ? observations + (observations === 1 ? ' observation' : ' observations') + ' in the draft' + (unresolved ? ' · ' + unresolved + ' unclear' : '')
+    : 'Timestamped observations appear as the video is analyzed.';
 }
 
 function reviewSummary() {
@@ -227,6 +245,7 @@ function playNote(row, item, exact) {
   player.play().then(checkReplay).catch(() => {});
 }
 function openAction() {
+  reviewTools.open = true;
   if (form.hidden) {
     form.elements.start.max = form.elements.end.max = player.duration;
     form.elements.start.value = form.elements.end.value = player.currentTime;
@@ -656,13 +675,13 @@ async function call(path, signal, body) {
 
 function updateEmptyNotes() {
   empty.hidden = visibleNotes > 0;
-  empty.textContent = rows.length || manualNotes.length ? 'No notes match these filters.' :
+  empty.textContent = rows.length || manualNotes.length ? (reviewTools.open ? 'No notes match these filters.' : 'No activity observations to display. Open Review tools to inspect the segments.') :
     'Observations appear here as the video is analyzed.';
 }
 
 function applyVisibility(item) {
   const decision = document.querySelector('#decision').value;
-  item.hidden = (item.dataset.quiet === 'true' && !showQuiet.checked) || (decision && item.dataset.review !== decision);
+  item.hidden = !reviewTools.open ? item.dataset.observation !== 'true' : (item.dataset.quiet === 'true' && !showQuiet.checked) || (decision && item.dataset.review !== decision);
   if (!item.hidden) visibleNotes++;
 }
 
@@ -695,8 +714,7 @@ function addObservation(start, end, result) {
     const [before,after,count] = result.liftFrames;
     const at = frame => start + (end-start)*(frame-.5)/count;
     result.replayAt = at(before);
-    descriptions.push('Check object clearance at ' + timestamp(at(before)) + ' and ' + timestamp(at(after)) +
-      '. Edit this note with what you see before confirming.');
+    descriptions.push('Object movement unclear.');
   }
   if (result.modelUnclear) descriptions.push('The model returned no readable activity note. Review this segment.');
   else if (result.state === 'unclear') descriptions.push('Unclear activity. Review this segment.');
@@ -740,6 +758,7 @@ function renderRow(row) {
   item.dataset.start = row.start;
   item.dataset.quiet = String(Boolean(row.quietState));
   item.dataset.review = row.review;
+  item.dataset.observation = String(Boolean(isDraftObservation(row)));
   const button = (parent, title, action) => {
     const element = document.createElement('button');
     element.textContent = title;
@@ -762,6 +781,7 @@ function renderRow(row) {
   const mark = state => {
     row.review = state;
     item.dataset.review = state;
+    item.dataset.observation = String(Boolean(isDraftObservation(row)));
     filterNotes();
     dirty = true;
     drawButtons();
@@ -896,14 +916,7 @@ analyze.addEventListener('click', async () => {
       }
       addObservation(start, end, result);
       progress.value = index + 1;
-      if (reference && ['no_match', 'match_unclear', 'lighting_unclear', 'unclear'].includes(result.state) && end < duration) {
-        needsPick = true;
-        completion = 'Paused';
-        player.pause();
-        player.currentTime = end;
-        status.textContent = 'Person lost or unclear. Select the person again, or clear the selection to continue.';
-        return;
-      }
+
     }
     completion = 'Complete';
     status.textContent = 'Analysis complete. ' + total + ' segments reviewed.';
@@ -951,7 +964,9 @@ setup.addEventListener('click', async () => {
   }
 });
 
-download.addEventListener('click', () => {
+download.onclick = () => exportReport(false);
+exportDraft.onclick = () => exportReport(true);
+function exportReport(draft) {
   const name = source.files[0].name.replace(/[\r\n]/g, ' ');
   const header = [
     'EdReportsIn',
@@ -963,13 +978,19 @@ download.addEventListener('click', () => {
     'Analysis: ' + (completion || (run ? 'In progress' : 'Not started')) + ' (' + Math.ceil((rows.at(-1)?.end || 0) / segmentLength) + ' of ' + Math.ceil(player.duration / segmentLength) + ' segments)',
     rows.length ? 'Method: ' + [...new Set(rows.map(row => row.samples === 18 ? 18 : 9))].join(' or ') + ' chronological samples per segment of up to ' + segmentLength + ' seconds. Exposure adjusted when needed. Timestamps are relative to playback.' : 'Method: Manual review.',
     reviewSummary(),
-    'Reviewer-confirmed observations. Times are relative to the recording.'
+    draft ? 'DRAFT — includes unverified observations.' : 'Reviewer-confirmed observations. Times are relative to the recording.'
   ];
-  const body = [...rows, ...manualNotes].sort((a,b) => a.start - b.start).filter(row => row.review === 'confirmed')
+  const ordered = [...rows, ...manualNotes].sort((a,b) => a.start - b.start);
+  const body = ordered.filter(row => draft ? isDraftObservation(row) : row.review === 'confirmed')
     .flatMap(row => ['', '[' + row.range + ']' + (manualNotes.includes(row) ? ' Reviewer-added' : ''), ...row.descriptions]);
+  if (draft) {
+    if (!body.length) body.push('', 'No activity observations available.');
+    const gaps = rows.filter(row => !row.quietState && row.review !== 'dismissed' && !isDraftObservation(row));
+    if (gaps.length) body.push('', 'Segments without a clear activity observation', ...gaps.map(row => row.range));
+  }
   saveBlob(new Blob([[...header, ...body, ''].join('\r\n')], {type:'text/plain;charset=utf-8'}),
-    name.replace(/\.[^.]+$/, '') + '-activity.txt');
-});
+    name.replace(/\.[^.]+$/, '') + (draft ? '-activity-draft.txt' : '-activity.txt'));
+}
 
 function saveBlob(blob, filename) {
   const href = URL.createObjectURL(blob);

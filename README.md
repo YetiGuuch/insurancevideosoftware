@@ -31,8 +31,8 @@ To build the Mac ZIP from source, run `python3 tools/build_mac.py EdReportsIn-Ma
 4. Click **Analyze video**. If prompted, click **Download analysis engine**
    or **Update vision model**. When setup finishes, click **Analyze video**
    again.
-5. To focus on someone, pause the video before analysis, choose **Select person in current frame**, and click their torso in the still image. If the appearance match becomes unclear, the app pauses. Seek to a clear frame, select again, and resume.
-6. Click a timestamp to replay from two seconds before the note. Use **Confirm**, **Edit**, or **Dismiss**. Confirm an edited note to include it in **Export confirmed notes**.
+5. To focus on someone, pause the video before analysis, choose **Select person in current frame**, and click their torso in the still image. Analysis continues across unclear segments using the same reference. Open Review tools to inspect those time ranges.
+6. Choose **Export draft** for timestamped activity notes without confirming each segment. Unresolved segments appear separately as time ranges. For optional corrections or a confirmed-only report, expand **Review tools**. Click a timestamp to replay from two seconds before the note. Use **Confirm**, **Edit**, or **Dismiss**. Confirm an edited note to include it in **Export confirmed notes**.
    **Replay segment** plays the selected note from its start to its end. **Confirm & next** (C) confirms the selected draft and plays the next visible draft with a lead-in.
 7. To record a missed movement, pause at its start and choose **Add missed action**. Seek to the end, choose **Use playback time for end**, describe the visible action, and choose **Add and confirm**. During playback, press **I** at the start and **O** at the end to enter the description. The timeline and text export track notes confirmed as written, confirmed after editing, and added by the reviewer. Reviewer-added actions can overlap an existing note.
 8. **Stop** pauses analysis after the last completed segment. **Save review** downloads a local review file containing notes, decisions, settings, playback position, and the reference frame if selected. To resume after closing the app, choose the original recording and **Open saved review**. Save again after making changes.
@@ -65,7 +65,7 @@ throwing, catching, and lowering objects. For lifts, pushes or pulls, catches,
 and hand support, the model checks the visual evidence a second time. Possible lifts
 are flagged for replay.
 Timestamps are relative to the start of playback. Use **Show segments without
-a clear action** to see quieter segments in the timeline. The text report contains only confirmed notes.
+a clear action** to see quieter segments in the timeline. The confirmed-only export contains only confirmed notes.
 Consecutive draft notes with the same movement are grouped when the model sees the same person continuing the same action. When the next segment shows a distinct phase of the same uninterrupted action, its description is appended in order. Cuts and uncertain matches start separate entries. Reviewed or edited notes keep their original ranges.
 The app estimates an exposure adjustment for the analysis frames. You replay the original video.
 If most samples have too little light, highlight detail, or contrast, the note reads

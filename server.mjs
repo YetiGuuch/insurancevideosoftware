@@ -23,6 +23,14 @@ const interactionEvidence = new Map([
   ['Catching', 'An incoming object must reach the hands and stay under their control.'],
   ['Using hand support', 'A planted hand must remain in contact with a supporting surface while the body changes position.']
 ]);
+const bodyMovements = {
+  bends: ['Bending', 'Bends forward.'],
+  straightens: ['Straightening', 'Straightens from a bent position.'],
+  bends_then_straightens: ['Bending', 'Bends forward, then straightens.'],
+  reaches_down: ['Reaching', 'Reaches downward.'],
+  squats: ['Kneeling or squatting', 'Lowers into a squat.'],
+  rises: ['Standing up', 'Rises to a standing position.']
+};
 const hintKeys = ['top', 'bottom', 'shoes', 'accessory'];
 const generalStates = ['activity', 'none_visible', 'unclear'];
 const focusedStates = ['activity', 'no_match', 'match_inactive', 'match_unclear'];
@@ -219,24 +227,29 @@ const server = createServer(async (request, response) => {
     if (evidence) {
       const lift = evidence === interactionEvidence.get('Lifting');
       const checked = await analyzeFrames('Check this visible action: ' + JSON.stringify(finalEvent.description) +
-        '. ' + evidence + ' Return supported only if this change is visible within one shot. For a lift, locate the before and after panels in the primary action grid(s), numbered from 1. The later panel must show clearance from the same support.', {
-        type:'object', required:lift ? ['before','after','verdict'] : ['verdict'], properties:{
-          ...(lift ? {before:{type:'integer'},after:{type:'integer'}} : {}), verdict:{type:'string', enum:['uncertain','supported']}}
-      }, 48);
+        '. ' + evidence + ' Return supported only if this change is visible within one shot. For a lift, locate the before and after panels in the primary action grid(s), numbered from 1. The later panel must show clearance from the same support.' +
+        (lift ? ' Independently classify the visible body movement of the same subject. Compare early and late positions. Use none if no listed movement is clear; do not infer movement from a pose.' : ''), {
+        type:'object', required:lift ? ['before','after','verdict','bodyMovement'] : ['verdict'], properties:{
+          ...(lift ? {before:{type:'integer'},after:{type:'integer'},bodyMovement:{type:'string',enum:['none',...Object.keys(bodyMovements)]}} : {}), verdict:{type:'string', enum:['uncertain','supported']}}
+      }, 100);
       let supported = false;
       try {
-        const {before,after,verdict} = JSON.parse(checked);
+        const {before,after,verdict,bodyMovement} = JSON.parse(checked);
         supported = verdict === 'supported';
         if (lift) {
           const count = input.later ? 18 : 9;
           supported = supported && Number.isInteger(before) && Number.isInteger(after) && before >= 1 && before < after && after <= count;
           // Frame indices locate a candidate; they are not proof of object clearance.
+          if (Object.hasOwn(bodyMovements, bodyMovement)) {
+            const [label,description] = bodyMovements[bodyMovement];
+            return json(response, 200, {state:'activity', events:[{label,description}]});
+          }
           if (supported) return json(response, 200, {state:'lift_review', events:[], liftFrames:[before,after,count]});
         }
       } catch {}
       if (!supported) return json(response, 200, {state: focused ? 'match_unclear' : 'unclear', events: []});
     }
-    if (finalEvent && /\b(?:caption|proposed note|incorrectly implies|does not|not visible|not throwing|not lifting|no evidence)\b/i.test(finalEvent.description)) {
+    if (finalEvent && /\b(?:caption|proposed note|incorrectly implies|does not|not visible|not (?:in )?contact|not touching|not throwing|not lifting|no evidence)\b/i.test(finalEvent.description)) {
       return json(response, 200, {state:focused ? 'match_unclear' : 'unclear', events:[]});
     }
     if (input.previousFrame && note.state === 'activity') {
