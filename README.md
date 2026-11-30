@@ -11,13 +11,18 @@ to create the executable.
 
 ## Run on Mac
 
-Download [EdReportsIn-Mac.zip](./EdReportsIn-Mac.zip) on macOS Sonoma 14 or newer.
-Double-click the ZIP, then double-click **EdReportsIn**. You can drag the app to
-**Applications** to keep it handy. On first launch the app downloads its runtime and opens
-your browser. Existing installations reuse the downloaded model. Use **Open review** to reopen
-the browser or **Quit** in the launcher after saving your work.
+EdReportsIn requires **macOS Sonoma 14 or newer**. Connect to the internet for first-time setup.
 
-The app is unsigned. If macOS blocks the first launch, see [Apple's instructions for opening a trusted app](https://support.apple.com/guide/mac-help/mh40616/mac).
+1. Download [EdReportsIn-Mac.zip](./EdReportsIn-Mac.zip). If GitHub shows a file preview, click **Download raw file**.
+2. Open **Finder > Downloads**. Double-click the ZIP to extract **EdReportsIn**. If you already see the extracted app, go to the next step.
+3. Drag **EdReportsIn** into **Applications** in the Finder sidebar. Open **Applications** and double-click **EdReportsIn**.
+4. Wait for the review page to open in your browser. The first launch downloads the runtime. Keep the launcher open while you work. If the browser tab closes, click **Open review** in the launcher.
+5. Choose a recording and click **Analyze video**. On first use, click **Download analysis engine** when prompted (about 3.5 GB on Mac). When setup finishes, click **Analyze video** again.
+
+**If macOS blocks the first launch**, follow Apple's steps for opening an unsigned app you trust. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac)
+
+**Next time**, open **Finder > Applications > EdReportsIn**. The app reuses the downloaded model. Before clicking **Quit** in the launcher, choose **Save review** in the browser if you want to resume your work later.
+
 To build the Mac ZIP from source, run `python3 tools/build_mac.py EdReportsIn-Mac.zip`.
 
 ## Analyze a video
